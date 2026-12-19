@@ -29,6 +29,12 @@ public final class TextSniffer {
 
     private static final Charset GB18030 =
         Charset.isSupported("GB18030") ? Charset.forName("GB18030") : null;
+    private static final Charset WINDOWS_31J =
+        Charset.isSupported("windows-31j") ? Charset.forName("windows-31j") : null;
+
+    /// Minimum number of hiragana/katakana double-byte characters required to accept Windows-31J.
+    /// Tune this with a real corpus; higher values favor precision over recall.
+    private static final int W31J_MIN_KANA = 4;
 
     private static final byte[] EMPTY_BOM    = new byte[0];
     private static final byte[] BOM_UTF_8    = { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };
@@ -66,7 +72,11 @@ public final class TextSniffer {
         if (res.isPresent()) {
             return res;
         }
-        return sniffUtf16(seg);
+        res = sniffUtf16(seg);
+        if (res.isPresent()) {
+            return res;
+        }
+        return sniffWindows31j(seg);
     }
 
     /// Detects a text format from a leading BOM (UTF-32, GB18030, UTF-8, or UTF-16).
@@ -137,7 +147,7 @@ public final class TextSniffer {
     /// - If the whole input fits in the window, its size must be a multiple of 4;
     ///   larger inputs may have a truncated tail, which is ignored.
     /// - Every code unit must be a plausible text scalar: a Unicode scalar value that is
-    ///   not a control character other than TAB, LF, CR, FF (and not U+007F..U+009F).
+    ///   not a control character other than TAB, LF, CR, FF (and not U+007F...U+009F).
     ///   This rejects most binary data such as small int32 arrays.
     /// - At most 10% NUL code units are allowed (0 NULs for inputs under 40 bytes).
     /// - If the first non-NUL word is plausible as both BE and LE, BE is tried first,
@@ -268,6 +278,104 @@ public final class TextSniffer {
         }
 
         return Optional.empty();
+    }
+
+    /// Detects BOM-less Windows-31J only when the evidence is strong:
+    /// the leading [#WINDOW] bytes must be structurally valid Windows-31J without any violation,
+    /// must contain at least [#W31J_MIN_KANA] hiragana/katakana characters,
+    /// and must not be valid UTF-8.
+    /// Pure ASCII, short inputs, and kana-free text return empty (left to a detailed detector).
+    public static Optional<TextFormat> sniffWindows31j(MemorySegment seg) {
+        if (WINDOWS_31J == null) {
+            return Optional.empty();
+        }
+        long size = seg.byteSize();
+        if (size < 2 * W31J_MIN_KANA) {
+            return Optional.empty();
+        }
+
+        int len = (int) Math.min(size, WINDOW);
+        boolean truncated = size > len; // the tail of the window may split a character
+        int kana = 0;
+
+        int i = 0;
+        while (i < len) {
+            int b = seg.get(ValueLayout.JAVA_BYTE, i) & 0xFF;
+            if (b < 0x80) {
+                // Reject NUL, ESC and other control characters except TAB, LF, CR, FF
+                if (b < 0x20 ? !(b == '\t' || b == '\n' || b == '\r' || b == '\f') : b == 0x7F) {
+                    return Optional.empty();
+                }
+                i++;
+            } else if (b >= 0xA1 && b <= 0xDF) {
+                i++; // half-width katakana
+            } else if ((b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC)) {
+                if (i + 1 >= len) {
+                    if (truncated) {
+                        break; // incomplete tail of the window
+                    }
+                    return Optional.empty(); // input ends with a lone lead byte
+                }
+                int t = seg.get(ValueLayout.JAVA_BYTE, i + 1) & 0xFF;
+                if (t < 0x40 || t == 0x7F || t > 0xFC) {
+                    return Optional.empty();
+                }
+                if ((b == 0x82 && t >= 0x9F && t <= 0xF1)       // hiragana
+                    || (b == 0x83 && t <= 0x96)) {          // katakana (t >= 0x40 is checked above)
+                    kana++;
+                }
+                i += 2;
+            } else {
+                return Optional.empty(); // 0x80, 0xA0, 0xFD..0xFF
+            }
+        }
+
+        if (kana < W31J_MIN_KANA || isValidUtf8(seg, len, truncated)) {
+            return Optional.empty();
+        }
+        return Optional.of(new TextFormatRecord(EMPTY_BOM, WINDOWS_31J, 1));
+    }
+
+    /// Strict UTF-8 validation (rejects overlong, surrogates and values above U+10FFFF).
+    /// An incomplete sequence at the end of a truncated window is tolerated.
+    private static boolean isValidUtf8(MemorySegment seg, int len, boolean truncated) {
+        int i = 0;
+        while (i < len) {
+            int b = seg.get(ValueLayout.JAVA_BYTE, i) & 0xFF;
+            if (b < 0x80) {
+                i++;
+                continue;
+            }
+            int n;
+            if (b >= 0xC2 && b <= 0xDF) {
+                n = 1;
+            } else if (b >= 0xE0 && b <= 0xEF) {
+                n = 2;
+            } else if (b >= 0xF0 && b <= 0xF4) {
+                n = 3;
+            } else {
+                return false;
+            }
+            if (i + n >= len) {
+                return truncated; // incomplete tail
+            }
+            int b1 = seg.get(ValueLayout.JAVA_BYTE, i + 1) & 0xFF;
+            if (b1 < 0x80 || b1 > 0xBF
+                || (b == 0xE0 && b1 < 0xA0)
+                || (b == 0xED && b1 > 0x9F)
+                || (b == 0xF0 && b1 < 0x90)
+                || (b == 0xF4 && b1 > 0x8F)) {
+                return false;
+            }
+            for (int k = 2; k <= n; k++) {
+                int c = seg.get(ValueLayout.JAVA_BYTE, i + k) & 0xFF;
+                if (c < 0x80 || c > 0xBF) {
+                    return false;
+                }
+            }
+            i += n + 1;
+        }
+        return true;
     }
 
 }

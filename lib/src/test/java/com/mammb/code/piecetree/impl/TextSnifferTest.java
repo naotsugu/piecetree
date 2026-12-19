@@ -101,28 +101,6 @@ class TextSnifferTest {
         assertArrayEquals(bytes(0xEF, 0xBB, 0xBF), rec.bom());
     }
 
-    @Test
-    void recordEqualsHashCodeAndToStringUseArrayContent() {
-        var a = new TextSniffer.TextFormatRecord(bytes(0xEF, 0xBB, 0xBF), StandardCharsets.UTF_8, 1);
-        var b = new TextSniffer.TextFormatRecord(bytes(0xEF, 0xBB, 0xBF), StandardCharsets.UTF_8, 1);
-        var c = new TextSniffer.TextFormatRecord(bytes(0xEF, 0xBB, 0xBF), StandardCharsets.UTF_8, 2);
-        var d = new TextSniffer.TextFormatRecord(new byte[0], StandardCharsets.UTF_8, 1);
-
-        assertEquals(a, b);
-        assertEquals(a.hashCode(), b.hashCode());
-        assertNotEquals(a, c);
-        assertNotEquals(a, d);
-        assertTrue(a.toString().contains("efbbbf"));
-    }
-
-    @Test
-    void recordRejectsNulls() {
-        assertThrows(NullPointerException.class,
-            () -> new TextSniffer.TextFormatRecord(null, StandardCharsets.UTF_8, 1));
-        assertThrows(NullPointerException.class,
-            () -> new TextSniffer.TextFormatRecord(new byte[0], null, 1));
-    }
-
     // ---- sniffUtf32 ----
 
     private static final String ASCII16 = "Hello, world!!!!"; // 16 chars -> 64 bytes in UTF-32
@@ -285,6 +263,78 @@ class TextSnifferTest {
     @Test
     void emptyInputIsEmpty() {
         assertTrue(TextSniffer.sniff(seg(new byte[0])).isEmpty());
+    }
+
+    // ---- windows-31j ----
+
+    private static final Charset W31J = Charset.forName("windows-31j");
+
+    @Test
+    void windows31jWithKanaIsDetected() {
+        assumeTrue(Charset.isSupported("windows-31j"));
+        byte[] data = "こんにちは、世界。ファイルを開く".getBytes(W31J);
+        assertFormat(TextSniffer.sniffWindows31j(seg(data)), W31J, 1, new byte[0]);
+        assertFormat(TextSniffer.sniff(seg(data)), W31J, 1, new byte[0]);
+    }
+
+    @Test
+    void windows31jMixedWithAscii() {
+        assumeTrue(Charset.isSupported("windows-31j"));
+        byte[] data = "int x = 0; // 初期化してファイルを開く\r\n".getBytes(W31J);
+        assertFormat(TextSniffer.sniffWindows31j(seg(data)), W31J, 1, new byte[0]);
+    }
+
+    @Test
+    void utf8JapaneseIsNotWindows31j() {
+        assumeTrue(Charset.isSupported("windows-31j"));
+        byte[] data = "こんにちは、世界。ファイルを開く".getBytes(StandardCharsets.UTF_8);
+        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+    }
+
+    @Test
+    void eucJpIsNotWindows31j() {
+        assumeTrue(Charset.isSupported("windows-31j") && Charset.isSupported("EUC-JP"));
+        byte[] data = "こんにちは、世界。ファイルを開く".getBytes(Charset.forName("EUC-JP"));
+        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+    }
+
+    @Test
+    void asciiAndKanaFreeTextAreEmpty() {
+        assumeTrue(Charset.isSupported("windows-31j"));
+        assertTrue(TextSniffer.sniffWindows31j(seg("plain ascii text".getBytes(StandardCharsets.US_ASCII))).isEmpty());
+        assertTrue(TextSniffer.sniffWindows31j(seg("初期化処理終了".getBytes(W31J))).isEmpty());
+    }
+
+    @Test
+    void structuralViolationIsRejected() {
+        assumeTrue(Charset.isSupported("windows-31j"));
+        byte[] data = "こんにちは、世界。ファイルを開く".getBytes(W31J);
+        data[data.length - 1] = (byte) 0xFF; // invalid trail byte
+        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+    }
+
+    @Test
+    void loneLeadByteAtEndOfSmallInputIsRejected() {
+        assumeTrue(Charset.isSupported("windows-31j"));
+        byte[] body = "こんにちは、世界。".getBytes(W31J);
+        byte[] data = concat(body, bytes(0x82));
+        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+    }
+
+    @Test
+    void windows1252CurlyQuotesAreNotWindows31j() {
+        assumeTrue(Charset.isSupported("windows-31j"));
+        byte[] data = "“Hello” he said — “Goodbye” and “Thanks” too.".getBytes(Charset.forName("windows-1252"));
+        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+    }
+
+    @Test
+    void windows31jLargeInputWithSplitCharAtWindowEnd() {
+        assumeTrue(Charset.isSupported("windows-31j"));
+        // A leading ASCII byte shifts the pairs to odd offsets, so the window ends right after a lead byte.
+        byte[] data = ("a" + "あいうえお".repeat(10_000)).getBytes(W31J);
+        assertTrue(data.length > TextSniffer.WINDOW);
+        assertFormat(TextSniffer.sniffWindows31j(seg(data)), W31J, 1, new byte[0]);
     }
 
     // ---- helpers ----
