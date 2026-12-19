@@ -1,0 +1,273 @@
+package com.mammb.code.piecetree.impl;
+
+import com.mammb.code.piecetree.TextFormat;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
+import java.util.Objects;
+import java.util.Optional;
+
+/// Detects text encoding and BOM from the leading bytes of a [MemorySegment].
+///
+/// Detection only inspects the leading [#WINDOW] bytes. An empty result means
+/// "no UTF-16/UTF-32/BOM evidence found"; callers are expected to fall back to
+/// UTF-8 or a legacy charset on their own.
+public final class TextSniffer {
+
+    /// Number of leading bytes inspected by the BOM-less heuristics (multiple of 4).
+    static final int WINDOW = 64 * 1024;
+
+    private static final ValueLayout.OfInt JAVA_INT_BE_UNALIGNED =
+        ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
+    private static final ValueLayout.OfInt JAVA_INT_LE_UNALIGNED =
+        ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+    private static final ValueLayout.OfLong JAVA_LONG_BE_UNALIGNED =
+        ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
+
+    private static final Charset GB18030 =
+        Charset.isSupported("GB18030") ? Charset.forName("GB18030") : null;
+
+    private static final byte[] EMPTY_BOM    = new byte[0];
+    private static final byte[] BOM_UTF_8    = { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };
+    private static final byte[] BOM_UTF_16BE = { (byte) 0xFE, (byte) 0xFF };
+    private static final byte[] BOM_UTF_16LE = { (byte) 0xFF, (byte) 0xFE };
+    private static final byte[] BOM_UTF_32BE = { 0x00, 0x00, (byte) 0xFE, (byte) 0xFF };
+    private static final byte[] BOM_UTF_32LE = { (byte) 0xFF, (byte) 0xFE, 0x00, 0x00 };
+    private static final byte[] BOM_GB18030  = { (byte) 0x84, 0x31, (byte) 0x95, 0x33 };
+
+    private TextSniffer() { }
+
+    /// Immutable text format. The BOM array is copied on construction and on access.
+    public record TextFormatRecord(byte[] bom, Charset charset, int asciiUnit) implements TextFormat {
+        public TextFormatRecord {
+            bom = Objects.requireNonNull(bom, "bom").clone();
+        }
+        @Override
+        public byte[] bom() {
+            return bom.clone();
+        }
+        @Override
+        public String toString() {
+            return "TextFormatRecord[bom=" + HexFormat.of().formatHex(bom)
+                + ", charset=" + charset + ", asciiUnit=" + asciiUnit + "]";
+        }
+    }
+
+    /// Detects the text format by checking BOM first, then BOM-less UTF-32 and UTF-16 heuristics.
+    public static Optional<TextFormat> sniff(MemorySegment seg) {
+        Optional<TextFormat> res = sniffBom(seg);
+        if (res.isPresent()) {
+            return res;
+        }
+        res = sniffUtf32(seg);
+        if (res.isPresent()) {
+            return res;
+        }
+        return sniffUtf16(seg);
+    }
+
+    /// Detects a text format from a leading BOM (UTF-32, GB18030, UTF-8, or UTF-16).
+    ///
+    /// `FF FE 00 00` is ambiguous (UTF-32LE BOM, or UTF-16LE BOM followed by U+0000).
+    /// UTF-32LE is intentionally preferred, as most implementations do.
+    public static Optional<TextFormat> sniffBom(MemorySegment seg) {
+
+        long n = seg.byteSize();
+        if (n < 2) {
+            return Optional.empty();
+        }
+
+        if (n >= 4) {
+            int head = seg.get(JAVA_INT_BE_UNALIGNED, 0);
+
+            // NOTE: this shortcut relies on UTF-32BE (0x0000FEFF) being the only supported BOM
+            // that is non-negative as a signed int. Revisit it when adding a new BOM.
+            if (head >= 0) {
+                return head == 0x0000FEFF
+                    ? Optional.of(new TextFormatRecord(BOM_UTF_32BE, StandardCharsets.UTF_32BE, 4))
+                    : Optional.empty();
+            }
+
+            // 4-byte BOMs (exact match)
+            if (head == 0xFFFE0000) {
+                return Optional.of(new TextFormatRecord(BOM_UTF_32LE, StandardCharsets.UTF_32LE, 4));
+            }
+            if (head == 0x84319533 && GB18030 != null) {
+                return Optional.of(new TextFormatRecord(BOM_GB18030, GB18030, 1));
+            }
+
+            // 3-byte BOM
+            if ((head & 0xFFFFFF00) == 0xEFBBBF00) {
+                return Optional.of(new TextFormatRecord(BOM_UTF_8, StandardCharsets.UTF_8, 1));
+            }
+
+            // 2-byte BOMs
+            int top16 = head & 0xFFFF0000;
+            if (top16 == 0xFEFF0000) {
+                return Optional.of(new TextFormatRecord(BOM_UTF_16BE, StandardCharsets.UTF_16BE, 2));
+            }
+            if (top16 == 0xFFFE0000) {
+                return Optional.of(new TextFormatRecord(BOM_UTF_16LE, StandardCharsets.UTF_16LE, 2));
+            }
+            return Optional.empty();
+        }
+
+        // Fallback for 2-3 byte inputs
+        int b0 = seg.get(ValueLayout.JAVA_BYTE, 0) & 0xFF;
+        int b1 = seg.get(ValueLayout.JAVA_BYTE, 1) & 0xFF;
+        if (n == 3 && b0 == 0xEF && b1 == 0xBB && (seg.get(ValueLayout.JAVA_BYTE, 2) & 0xFF) == 0xBF) {
+            return Optional.of(new TextFormatRecord(BOM_UTF_8, StandardCharsets.UTF_8, 1));
+        }
+        if (b0 == 0xFE && b1 == 0xFF) {
+            return Optional.of(new TextFormatRecord(BOM_UTF_16BE, StandardCharsets.UTF_16BE, 2));
+        }
+        if (b0 == 0xFF && b1 == 0xFE) {
+            return Optional.of(new TextFormatRecord(BOM_UTF_16LE, StandardCharsets.UTF_16LE, 2));
+        }
+
+        return Optional.empty();
+    }
+
+    /// Detects BOM-less UTF-32 by validating the leading [#WINDOW] bytes for BE and LE.
+    ///
+    /// - Inputs shorter than 16 bytes return empty.
+    /// - If the whole input fits in the window, its size must be a multiple of 4;
+    ///   larger inputs may have a truncated tail, which is ignored.
+    /// - Every code unit must be a plausible text scalar: a Unicode scalar value that is
+    ///   not a control character other than TAB, LF, CR, FF (and not U+007F..U+009F).
+    ///   This rejects most binary data such as small int32 arrays.
+    /// - At most 10% NUL code units are allowed (0 NULs for inputs under 40 bytes).
+    /// - If the first non-NUL word is plausible as both BE and LE, BE is tried first,
+    ///   then LE.
+    public static Optional<TextFormat> sniffUtf32(MemorySegment seg) {
+
+        long size = seg.byteSize();
+        if (size < 16 || (size <= WINDOW && (size & 3L) != 0)) {
+            return Optional.empty();
+        }
+
+        int len = (int) Math.min(size, WINDOW); // WINDOW is a multiple of 4
+        int maxNulls = (len >>> 2) / 10;
+        int nulWords = 0;
+
+        // Skip leading zero words; the first non-zero word decides which byte orders are tried
+        for (int i = 0; i < len; i += 4) {
+            int be = seg.get(JAVA_INT_BE_UNALIGNED, i);
+            if (be == 0) {
+                if (++nulWords > maxNulls) {
+                    return Optional.empty();
+                }
+                continue;
+            }
+            if (isPlausibleTextScalar(be)
+                && validateUtf32(seg, i + 4, len, JAVA_INT_BE_UNALIGNED, nulWords, maxNulls)) {
+                return Optional.of(new TextFormatRecord(EMPTY_BOM, StandardCharsets.UTF_32BE, 4));
+            }
+            if (isPlausibleTextScalar(Integer.reverseBytes(be))
+                && validateUtf32(seg, i + 4, len, JAVA_INT_LE_UNALIGNED, nulWords, maxNulls)) {
+                return Optional.of(new TextFormatRecord(EMPTY_BOM, StandardCharsets.UTF_32LE, 4));
+            }
+            return Optional.empty();
+        }
+
+        return Optional.empty();
+    }
+
+    private static boolean validateUtf32(
+        MemorySegment seg,
+        int start,
+        int len,
+        ValueLayout.OfInt layout,
+        int nulWords,
+        int maxNulls) {
+        for (int i = start; i < len; i += 4) {
+            int cp = seg.get(layout, i);
+            if (cp == 0) {
+                if (++nulWords > maxNulls) {
+                    return false;
+                }
+                continue;
+            }
+            if (!isPlausibleTextScalar(cp)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isValidScalar(int cp) {
+        return Integer.compareUnsigned(cp, 0x0010FFFF) <= 0
+            && (cp & 0xFFFFF800) != 0x0000D800;
+    }
+
+    /// A valid scalar that is neither a stray control character nor NUL.
+    /// NUL is handled separately by the callers because a limited number of NULs is tolerated.
+    private static boolean isPlausibleTextScalar(int cp) {
+        if (!isValidScalar(cp)) {
+            return false;
+        }
+        if (cp < 0x20) {
+            return cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f';
+        }
+        return cp < 0x7F || cp > 0x9F;
+    }
+
+    /// Detects BOM-less UTF-16 by checking NUL-byte parity over the leading [#WINDOW] bytes.
+    ///
+    /// This only recognizes ASCII-heavy text. Text dominated by non-ASCII characters
+    /// (e.g. Japanese) is not detected, and ASCII-heavy text is also rejected when 2% or more
+    /// of its code units have a NUL low byte (e.g. U+3000, U+0100, U+2000).
+    /// If the whole input fits in the window, its size must be even; larger inputs may have
+    /// a truncated tail, which is ignored.
+    /// Returns [Optional#empty()] when the input does not show a clear ASCII-heavy UTF-16 pattern.
+    public static Optional<TextFormat> sniffUtf16(MemorySegment seg) {
+        long size = seg.byteSize();
+        if (size < 8 || (size <= WINDOW && (size & 1L) != 0)) {
+            return Optional.empty();
+        }
+
+        int len = (int) Math.min(size, WINDOW); // WINDOW is even
+        int pairs = len >>> 1;
+        // Exclusive upper bound for the minor parity: count < pairs * 0.02
+        int maxMinor = (pairs + 49) / 50;
+        int even = 0;
+        int odd = 0;
+        int i = 0;
+
+        // Process 8 bytes at a time using carry/borrow-free SWAR zero-byte detection
+        int limit8 = len & ~7;
+        for (; i < limit8; i += 8) {
+            long word = seg.get(JAVA_LONG_BE_UNALIGNED, i);
+            long zeroFlags = ~(((word & 0x7F7F7F7F7F7F7F7FL) + 0x7F7F7F7F7F7F7F7FL) | word)
+                & 0x8080808080808080L;
+            if (zeroFlags != 0) {
+                // Big-endian read: even byte offsets map to 0x8000..., odd to 0x0080...
+                even += Long.bitCount(zeroFlags & 0x8000800080008000L);
+                odd  += Long.bitCount(zeroFlags & 0x0080008000800080L);
+                if (even >= maxMinor && odd >= maxMinor) {
+                    return Optional.empty();
+                }
+            }
+        }
+
+        // Remaining bytes (< 8)
+        for (; i < len; i++) {
+            if (seg.get(ValueLayout.JAVA_BYTE, i) == 0) {
+                if ((i & 1) == 0) even++; else odd++;
+            }
+        }
+
+        if (odd * 10 > pairs * 3 && even < maxMinor) {
+            return Optional.of(new TextFormatRecord(EMPTY_BOM, StandardCharsets.UTF_16LE, 2));
+        }
+        if (even * 10 > pairs * 3 && odd < maxMinor) {
+            return Optional.of(new TextFormatRecord(EMPTY_BOM, StandardCharsets.UTF_16BE, 2));
+        }
+
+        return Optional.empty();
+    }
+
+}
