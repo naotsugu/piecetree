@@ -1,6 +1,6 @@
 package com.mammb.code.piecetree.impl;
 
-import com.mammb.code.piecetree.TextFormat;
+import com.mammb.code.piecetree.impl.TextFormat;
 import org.junit.jupiter.api.Test;
 
 import java.lang.foreign.MemorySegment;
@@ -81,24 +81,6 @@ class TextSnifferTest {
         assertTrue(TextSniffer.sniffBom(seg("hello".getBytes(StandardCharsets.UTF_8))).isEmpty());
         // 0xEF 0xBB without 0xBF
         assertTrue(TextSniffer.sniffBom(seg(bytes(0xEF, 0xBB, 0x41, 0x42))).isEmpty());
-    }
-
-    // ---- TextFormatRecord ----
-
-    @Test
-    void bomIsDefensivelyCopied() {
-        TextFormat f = TextSniffer.sniffBom(seg(bytes(0xEF, 0xBB, 0xBF))).orElseThrow();
-        byte[] first = f.bom();
-        first[0] = 0;
-        assertArrayEquals(bytes(0xEF, 0xBB, 0xBF), f.bom());
-    }
-
-    @Test
-    void constructorCopiesBom() {
-        byte[] src = bytes(0xEF, 0xBB, 0xBF);
-        var rec = new TextSniffer.TextFormatRecord(src, StandardCharsets.UTF_8, 1);
-        src[0] = 0;
-        assertArrayEquals(bytes(0xEF, 0xBB, 0xBF), rec.bom());
     }
 
     // ---- sniffUtf32 ----
@@ -335,6 +317,20 @@ class TextSnifferTest {
         byte[] data = ("a" + "あいうえお".repeat(10_000)).getBytes(W31J);
         assertTrue(data.length > TextSniffer.WINDOW);
         assertFormat(TextSniffer.sniffWindows31j(seg(data)), W31J, 1, new byte[0]);
+    }
+
+    @Test
+    void macRomanFrenchIsNotWindows31j() {
+        assumeTrue(Charset.isSupported("windows-31j") && Charset.isSupported("x-MacRoman"));
+        byte[] data = "École Élémentaire École Élémentaire".getBytes(Charset.forName("x-MacRoman"));
+        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+    }
+
+    @Test
+    void scatteredKanaWithoutRunIsEmpty() {
+        assumeTrue(Charset.isSupported("windows-31j"));
+        byte[] data = "東京の天気は大阪の人口と京都の寺".getBytes(W31J);
+        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
     }
 
     // ---- helpers ----

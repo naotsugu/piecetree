@@ -1,20 +1,18 @@
 package com.mammb.code.piecetree.impl;
 
-import com.mammb.code.piecetree.TextFormat;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.util.HexFormat;
-import java.util.Objects;
 import java.util.Optional;
 
 /// Detects text encoding and BOM from the leading bytes of a [MemorySegment].
 ///
-/// Detection only inspects the leading [#WINDOW] bytes. An empty result means
-/// "no UTF-16/UTF-32/BOM evidence found"; callers are expected to fall back to
-/// UTF-8 or a legacy charset on their own.
+/// Detection only inspects the leading [#WINDOW] bytes. Supported are BOMs,
+/// BOM-less UTF-32/UTF-16 (ASCII-heavy UTF-16 only), and Windows-31J when the evidence is strong.
+/// An empty result means "no strong evidence found"; callers are expected to fall back to
+/// UTF-8 or a more detailed detector on their own.
 public final class TextSniffer {
 
     /// Number of leading bytes inspected by the BOM-less heuristics (multiple of 4).
@@ -33,34 +31,15 @@ public final class TextSniffer {
         Charset.isSupported("windows-31j") ? Charset.forName("windows-31j") : null;
 
     /// Minimum number of hiragana/katakana double-byte characters required to accept Windows-31J.
-    /// Tune this with a real corpus; higher values favor precision over recall.
+    /// higher values favor precision over recall.
     private static final int W31J_MIN_KANA = 4;
 
-    private static final byte[] EMPTY_BOM    = new byte[0];
-    private static final byte[] BOM_UTF_8    = { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };
-    private static final byte[] BOM_UTF_16BE = { (byte) 0xFE, (byte) 0xFF };
-    private static final byte[] BOM_UTF_16LE = { (byte) 0xFF, (byte) 0xFE };
-    private static final byte[] BOM_UTF_32BE = { 0x00, 0x00, (byte) 0xFE, (byte) 0xFF };
-    private static final byte[] BOM_UTF_32LE = { (byte) 0xFF, (byte) 0xFE, 0x00, 0x00 };
-    private static final byte[] BOM_GB18030  = { (byte) 0x84, 0x31, (byte) 0x95, 0x33 };
+    /// Minimum length of a run of directly adjacent hiragana/katakana characters.
+    /// Natural Japanese text almost always contains such runs, while accidental matches
+    /// (e.g. MacRoman or CP437 text) usually have kana-like pairs separated by ASCII.
+    private static final int W31J_MIN_KANA_RUN = 3;
 
     private TextSniffer() { }
-
-    /// Immutable text format. The BOM array is copied on construction and on access.
-    public record TextFormatRecord(byte[] bom, Charset charset, int asciiUnit) implements TextFormat {
-        public TextFormatRecord {
-            bom = Objects.requireNonNull(bom, "bom").clone();
-        }
-        @Override
-        public byte[] bom() {
-            return bom.clone();
-        }
-        @Override
-        public String toString() {
-            return "TextFormatRecord[bom=" + HexFormat.of().formatHex(bom)
-                + ", charset=" + charset + ", asciiUnit=" + asciiUnit + "]";
-        }
-    }
 
     /// Detects the text format by checking BOM first, then BOM-less UTF-32 and UTF-16 heuristics.
     public static Optional<TextFormat> sniff(MemorySegment seg) {
@@ -97,30 +76,30 @@ public final class TextSniffer {
             // that is non-negative as a signed int. Revisit it when adding a new BOM.
             if (head >= 0) {
                 return head == 0x0000FEFF
-                    ? Optional.of(new TextFormatRecord(BOM_UTF_32BE, StandardCharsets.UTF_32BE, 4))
+                    ? Optional.of(new TextFormat(4, StandardCharsets.UTF_32BE, 4))
                     : Optional.empty();
             }
 
             // 4-byte BOMs (exact match)
             if (head == 0xFFFE0000) {
-                return Optional.of(new TextFormatRecord(BOM_UTF_32LE, StandardCharsets.UTF_32LE, 4));
+                return Optional.of(new TextFormat(4, StandardCharsets.UTF_32LE, 4));
             }
             if (head == 0x84319533 && GB18030 != null) {
-                return Optional.of(new TextFormatRecord(BOM_GB18030, GB18030, 1));
+                return Optional.of(new TextFormat(4, GB18030, 1));
             }
 
             // 3-byte BOM
             if ((head & 0xFFFFFF00) == 0xEFBBBF00) {
-                return Optional.of(new TextFormatRecord(BOM_UTF_8, StandardCharsets.UTF_8, 1));
+                return Optional.of(new TextFormat(3, StandardCharsets.UTF_8, 1));
             }
 
             // 2-byte BOMs
             int top16 = head & 0xFFFF0000;
             if (top16 == 0xFEFF0000) {
-                return Optional.of(new TextFormatRecord(BOM_UTF_16BE, StandardCharsets.UTF_16BE, 2));
+                return Optional.of(new TextFormat(2, StandardCharsets.UTF_16BE, 2));
             }
             if (top16 == 0xFFFE0000) {
-                return Optional.of(new TextFormatRecord(BOM_UTF_16LE, StandardCharsets.UTF_16LE, 2));
+                return Optional.of(new TextFormat(2, StandardCharsets.UTF_16LE, 2));
             }
             return Optional.empty();
         }
@@ -129,13 +108,13 @@ public final class TextSniffer {
         int b0 = seg.get(ValueLayout.JAVA_BYTE, 0) & 0xFF;
         int b1 = seg.get(ValueLayout.JAVA_BYTE, 1) & 0xFF;
         if (n == 3 && b0 == 0xEF && b1 == 0xBB && (seg.get(ValueLayout.JAVA_BYTE, 2) & 0xFF) == 0xBF) {
-            return Optional.of(new TextFormatRecord(BOM_UTF_8, StandardCharsets.UTF_8, 1));
+            return Optional.of(new TextFormat(3, StandardCharsets.UTF_8, 1));
         }
         if (b0 == 0xFE && b1 == 0xFF) {
-            return Optional.of(new TextFormatRecord(BOM_UTF_16BE, StandardCharsets.UTF_16BE, 2));
+            return Optional.of(new TextFormat(2, StandardCharsets.UTF_16BE, 2));
         }
         if (b0 == 0xFF && b1 == 0xFE) {
-            return Optional.of(new TextFormatRecord(BOM_UTF_16LE, StandardCharsets.UTF_16LE, 2));
+            return Optional.of(new TextFormat(2, StandardCharsets.UTF_16LE, 2));
         }
 
         return Optional.empty();
@@ -155,7 +134,7 @@ public final class TextSniffer {
     public static Optional<TextFormat> sniffUtf32(MemorySegment seg) {
 
         long size = seg.byteSize();
-        if (size < 16 || (size <= WINDOW && (size & 3L) != 0)) {
+        if (size < 16 || (size <= WINDOW && (size & 3L) != 0)) { // e.g. size % 4 != 0
             return Optional.empty();
         }
 
@@ -174,11 +153,11 @@ public final class TextSniffer {
             }
             if (isPlausibleTextScalar(be)
                 && validateUtf32(seg, i + 4, len, JAVA_INT_BE_UNALIGNED, nulWords, maxNulls)) {
-                return Optional.of(new TextFormatRecord(EMPTY_BOM, StandardCharsets.UTF_32BE, 4));
+                return Optional.of(new TextFormat(0, StandardCharsets.UTF_32BE, 4));
             }
             if (isPlausibleTextScalar(Integer.reverseBytes(be))
                 && validateUtf32(seg, i + 4, len, JAVA_INT_LE_UNALIGNED, nulWords, maxNulls)) {
-                return Optional.of(new TextFormatRecord(EMPTY_BOM, StandardCharsets.UTF_32LE, 4));
+                return Optional.of(new TextFormat(0, StandardCharsets.UTF_32LE, 4));
             }
             return Optional.empty();
         }
@@ -271,20 +250,36 @@ public final class TextSniffer {
         }
 
         if (odd * 10 > pairs * 3 && even < maxMinor) {
-            return Optional.of(new TextFormatRecord(EMPTY_BOM, StandardCharsets.UTF_16LE, 2));
+            return Optional.of(new TextFormat(0, StandardCharsets.UTF_16LE, 2));
         }
         if (even * 10 > pairs * 3 && odd < maxMinor) {
-            return Optional.of(new TextFormatRecord(EMPTY_BOM, StandardCharsets.UTF_16BE, 2));
+            return Optional.of(new TextFormat(0, StandardCharsets.UTF_16BE, 2));
         }
 
         return Optional.empty();
     }
 
-    /// Detects BOM-less Windows-31J only when the evidence is strong:
-    /// the leading [#WINDOW] bytes must be structurally valid Windows-31J without any violation,
-    /// must contain at least [#W31J_MIN_KANA] hiragana/katakana characters,
-    /// and must not be valid UTF-8.
-    /// Pure ASCII, short inputs, and kana-free text return empty (left to a detailed detector).
+    /// Detects BOM-less Windows-31J only when the evidence is strong.
+    ///
+    /// All of the following must hold for the leading [#WINDOW] bytes:
+    ///
+    /// - Every byte is structurally valid Windows-31J, with no violation at all:
+    ///   ASCII (control characters other than TAB, LF, CR, FF are rejected),
+    ///   half-width katakana (0xA1..0xDF), or a double-byte character
+    ///   (lead 0x81..0x9F / 0xE0..0xFC, trail 0x40..0x7E / 0x80..0xFC).
+    /// - At least [#W31J_MIN_KANA] hiragana/katakana double-byte characters are present.
+    /// - At least [#W31J_MIN_KANA_RUN] of them occur directly adjacent to each other
+    ///   (no other byte in between) at least once.
+    /// - The window is not valid UTF-8.
+    ///
+    /// Pure ASCII, short inputs, and text without enough kana (e.g. kanji and ASCII only)
+    /// return empty and are expected to be handled by a more detailed detector.
+    /// This is a heuristic: legacy encodings with a similar byte structure
+    /// could in theory still be misdetected, so tune the thresholds with a real corpus.
+    ///
+    /// If the input is larger than the window, an incomplete character at the end of the window
+    /// is ignored. If the whole input fits in the window, a trailing lone lead byte is rejected.
+    /// Returns empty when the `windows-31j` charset is not available in the running JVM.
     public static Optional<TextFormat> sniffWindows31j(MemorySegment seg) {
         if (WINDOWS_31J == null) {
             return Optional.empty();
@@ -296,7 +291,9 @@ public final class TextSniffer {
 
         int len = (int) Math.min(size, WINDOW);
         boolean truncated = size > len; // the tail of the window may split a character
-        int kana = 0;
+        int kana = 0;   // total number of hiragana/katakana characters
+        int run = 0;    // length of the current run of adjacent kana characters
+        int maxRun = 0; // longest run seen so far
 
         int i = 0;
         while (i < len) {
@@ -306,9 +303,11 @@ public final class TextSniffer {
                 if (b < 0x20 ? !(b == '\t' || b == '\n' || b == '\r' || b == '\f') : b == 0x7F) {
                     return Optional.empty();
                 }
+                run = 0;
                 i++;
             } else if (b >= 0xA1 && b <= 0xDF) {
-                i++; // half-width katakana
+                run = 0; // half-width katakana
+                i++;
             } else if ((b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC)) {
                 if (i + 1 >= len) {
                     if (truncated) {
@@ -320,9 +319,13 @@ public final class TextSniffer {
                 if (t < 0x40 || t == 0x7F || t > 0xFC) {
                     return Optional.empty();
                 }
-                if ((b == 0x82 && t >= 0x9F && t <= 0xF1)       // hiragana
-                    || (b == 0x83 && t <= 0x96)) {          // katakana (t >= 0x40 is checked above)
+                boolean isKana = (b == 0x82 && t >= 0x9F && t <= 0xF1)  // hiragana
+                    || (b == 0x83 && t <= 0x96);              // katakana (t >= 0x40 is checked above)
+                if (isKana) {
                     kana++;
+                    maxRun = Math.max(maxRun, ++run);
+                } else {
+                    run = 0;
                 }
                 i += 2;
             } else {
@@ -330,10 +333,10 @@ public final class TextSniffer {
             }
         }
 
-        if (kana < W31J_MIN_KANA || isValidUtf8(seg, len, truncated)) {
+        if (kana < W31J_MIN_KANA || maxRun < W31J_MIN_KANA_RUN || isValidUtf8(seg, len, truncated)) {
             return Optional.empty();
         }
-        return Optional.of(new TextFormatRecord(EMPTY_BOM, WINDOWS_31J, 1));
+        return Optional.of(new TextFormat(0, WINDOWS_31J, 1));
     }
 
     /// Strict UTF-8 validation (rejects overlong, surrogates and values above U+10FFFF).

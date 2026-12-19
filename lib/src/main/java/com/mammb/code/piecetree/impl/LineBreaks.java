@@ -1,0 +1,96 @@
+package com.mammb.code.piecetree.impl;
+
+import java.lang.foreign.MemorySegment;
+import java.nio.ByteOrder;
+import static java.lang.foreign.ValueLayout.*;
+
+public sealed interface LineBreaks {
+
+    /// Offset of the first LF code unit in [from, to), or -1. {@code from} must be unit-aligned.
+    long next(MemorySegment s, long from, long to);
+
+    /// One LF = one 0x0A byte. SWAR: 8 bytes (8 units) per iteration.
+    record Byte() implements LineBreaks {
+        private static final long NL   = 0x0A0A0A0A0A0A0A0AL;
+        private static final long LOW7 = 0x7F7F7F7F7F7F7F7FL;
+        private static final OfLong LE_LONG = JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+
+        @Override
+        public long next(MemorySegment s, long from, long to) {
+            long i = from;
+            for (; i + 8 <= to; i += 8) {
+                long x = s.get(LE_LONG, i) ^ NL;            // LF bytes become 0x00
+                long t = ~(((x & LOW7) + LOW7) | x | LOW7); // 0x80 exactly at zero bytes
+                if (t != 0) {
+                    return i + (Long.numberOfTrailingZeros(t) >>> 3);
+                }
+            }
+            for (; i < to; i++) {
+                if (s.get(JAVA_BYTE, i) == '\n') {
+                    return i;
+                }
+            }
+            return -1;
+        }
+    }
+
+    /// One LF = one 16-bit code unit 0x000A. SWAR: 8 bytes (4 units) per iteration.
+    record Utf16(boolean bigEndian) implements LineBreaks {
+        private static final long LOW15 = 0x7FFF7FFF7FFF7FFFL;
+        private static final OfShort LE_SHORT = JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+        private static final OfShort BE_SHORT = JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
+        private static final OfLong  LE_LONG  = JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+
+        @Override
+        public long next(MemorySegment s, long from, long to) {
+            // By reading it in little-endian, the least significant bits always reside at the lowest memory address.
+            long nl = bigEndian ? 0x0A000A000A000A00L : 0x000A000A000A000AL;
+            long i = from;
+            for (; i + 8 <= to; i += 8) {
+                long x = s.get(LE_LONG, i) ^ nl;
+                long t = ~(((x & LOW15) + LOW15) | x | LOW15);
+                if (t != 0) {
+                    int unitIndex = Long.numberOfTrailingZeros(t) >>> 4;
+                    return i + ((long) unitIndex << 1);
+                }
+            }
+            var shortLayout = bigEndian ? BE_SHORT : LE_SHORT;
+            for (; i + 2 <= to; i += 2) {
+                if (s.get(shortLayout, i) == 0x000A) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+    }
+
+    /// One LF = one 32-bit code unit 0x0000000A. SWAR: 8 bytes (2 units) per iteration.
+    record Utf32(boolean bigEndian) implements LineBreaks {
+        private static final long LOW31 = 0x7FFFFFFF7FFFFFFFL;
+        private static final OfInt  LE_INT  = JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+        private static final OfInt  BE_INT  = JAVA_INT_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
+        private static final OfLong LE_LONG = JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+
+        @Override
+        public long next(MemorySegment s, long from, long to) {
+            // By reading it in little-endian, the least significant bits always reside at the lowest memory address.
+            long nl = bigEndian ? 0x0A0000000A000000L : 0x0000000A0000000AL;
+            long i = from;
+            for (; i + 8 <= to; i += 8) {
+                long x = s.get(LE_LONG, i) ^ nl;
+                long t = ~(((x & LOW31) + LOW31) | x | LOW31);
+                if (t != 0) {
+                    int unitIndex = Long.numberOfTrailingZeros(t) >>> 5;
+                    return i + ((long) unitIndex << 2);
+                }
+            }
+            var intLayout = bigEndian ? BE_INT : LE_INT;
+            for (; i + 4 <= to; i += 4) {
+                if (s.get(intLayout, i) == 0x0000000A) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+    }
+}
