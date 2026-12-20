@@ -8,4 +8,6 @@ public interface CharsetProbe {
     /// @return {@code true} if this charset remains viable, or {@code false} if an invalid byte eliminates it
     boolean feed(int unsignedByte, long offset);
 
+    double confidence();
+
 }

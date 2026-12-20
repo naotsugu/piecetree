@@ -5,4 +5,9 @@ public final class Utf32Probe implements CharsetProbe {
     public boolean feed(int unsignedByte, long offset) {
         return false;
     }
+
+    @Override
+    public double confidence() {
+        return 0;
+    }
 }
