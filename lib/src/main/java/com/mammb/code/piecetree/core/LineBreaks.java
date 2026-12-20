@@ -1,13 +1,30 @@
-package com.mammb.code.piecetree.impl;
+package com.mammb.code.piecetree.core;
 
 import java.lang.foreign.MemorySegment;
 import java.nio.ByteOrder;
+import java.nio.charset.Charset;
+
 import static java.lang.foreign.ValueLayout.*;
 
 public sealed interface LineBreaks {
 
     /// Offset of the first LF code unit in [from, to), or -1. {@code from} must be unit-aligned.
     long next(MemorySegment s, long from, long to);
+
+    /// Bytes per ASCII code unit.
+    int unit();
+
+    /// Create a LineBrakes from given Charset.
+    static LineBreaks of(Charset cs) {
+        if (cs == null) return new Byte();
+        return switch (cs.name()) {
+            case "UTF-16", "UTF-16BE"         -> new Utf16(true);
+            case "UTF-16LE", "X-UTF-16LE-BOM" -> new Utf16(false);
+            case "UTF-32", "UTF-32BE", "X-UTF-32BE-BOM" -> new Utf32(true);
+            case "UTF-32LE", "X-UTF-32LE-BOM" -> new Utf32(false);
+            default -> new Byte();
+        };
+    }
 
     /// One LF = one 0x0A byte. SWAR: 8 bytes (8 units) per iteration.
     record Byte() implements LineBreaks {
@@ -31,6 +48,11 @@ public sealed interface LineBreaks {
                 }
             }
             return -1;
+        }
+
+        @Override
+        public int unit() {
+            return 1;
         }
     }
 
@@ -62,6 +84,11 @@ public sealed interface LineBreaks {
             }
             return -1;
         }
+
+        @Override
+        public int unit() {
+            return 2;
+        }
     }
 
     /// One LF = one 32-bit code unit 0x0000000A. SWAR: 8 bytes (2 units) per iteration.
@@ -92,5 +119,11 @@ public sealed interface LineBreaks {
             }
             return -1;
         }
+
+        @Override
+        public int unit() {
+            return 4;
+        }
     }
+
 }

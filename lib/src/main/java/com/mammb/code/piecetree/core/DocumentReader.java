@@ -1,5 +1,7 @@
-package com.mammb.code.piecetree.impl;
+package com.mammb.code.piecetree.core;
 
+import com.mammb.code.piecetree.cs.TextFormat;
+import com.mammb.code.piecetree.cs.TextSniffer;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -27,4 +29,6 @@ public class DocumentReader {
             .orElse(TextFormat.undef());
 
     }
+
+
 }

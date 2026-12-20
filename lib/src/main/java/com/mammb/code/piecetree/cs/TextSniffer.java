@@ -1,4 +1,4 @@
-package com.mammb.code.piecetree.impl;
+package com.mammb.code.piecetree.cs;
 
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -27,17 +27,17 @@ public final class TextSniffer {
 
     private static final Charset GB18030 =
         Charset.isSupported("GB18030") ? Charset.forName("GB18030") : null;
-    private static final Charset WINDOWS_31J =
+    private static final Charset WIN31J =
         Charset.isSupported("windows-31j") ? Charset.forName("windows-31j") : null;
 
     /// Minimum number of hiragana/katakana double-byte characters required to accept Windows-31J.
     /// higher values favor precision over recall.
-    private static final int W31J_MIN_KANA = 4;
+    private static final int WIN31J_MIN_KANA = 4;
 
     /// Minimum length of a run of directly adjacent hiragana/katakana characters.
     /// Natural Japanese text almost always contains such runs, while accidental matches
     /// (e.g. MacRoman or CP437 text) usually have kana-like pairs separated by ASCII.
-    private static final int W31J_MIN_KANA_RUN = 3;
+    private static final int WIN31J_MIN_KANA_RUN = 3;
 
     private TextSniffer() { }
 
@@ -55,7 +55,7 @@ public final class TextSniffer {
         if (res.isPresent()) {
             return res;
         }
-        return sniffWindows31j(seg);
+        return sniffWin31j(seg);
     }
 
     /// Detects a text format from a leading BOM (UTF-32, GB18030, UTF-8, or UTF-16).
@@ -165,45 +165,6 @@ public final class TextSniffer {
         return Optional.empty();
     }
 
-    private static boolean validateUtf32(
-        MemorySegment seg,
-        int start,
-        int len,
-        ValueLayout.OfInt layout,
-        int nulWords,
-        int maxNulls) {
-        for (int i = start; i < len; i += 4) {
-            int cp = seg.get(layout, i);
-            if (cp == 0) {
-                if (++nulWords > maxNulls) {
-                    return false;
-                }
-                continue;
-            }
-            if (!isPlausibleTextScalar(cp)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean isValidScalar(int cp) {
-        return Integer.compareUnsigned(cp, 0x0010FFFF) <= 0
-            && (cp & 0xFFFFF800) != 0x0000D800;
-    }
-
-    /// A valid scalar that is neither a stray control character nor NUL.
-    /// NUL is handled separately by the callers because a limited number of NULs is tolerated.
-    private static boolean isPlausibleTextScalar(int cp) {
-        if (!isValidScalar(cp)) {
-            return false;
-        }
-        if (cp < 0x20) {
-            return cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f';
-        }
-        return cp < 0x7F || cp > 0x9F;
-    }
-
     /// Detects BOM-less UTF-16 by checking NUL-byte parity over the leading [#WINDOW] bytes.
     ///
     /// This only recognizes ASCII-heavy text. Text dominated by non-ASCII characters
@@ -267,8 +228,8 @@ public final class TextSniffer {
     ///   ASCII (control characters other than TAB, LF, CR, FF are rejected),
     ///   half-width katakana (0xA1..0xDF), or a double-byte character
     ///   (lead 0x81..0x9F / 0xE0..0xFC, trail 0x40..0x7E / 0x80..0xFC).
-    /// - At least [#W31J_MIN_KANA] hiragana/katakana double-byte characters are present.
-    /// - At least [#W31J_MIN_KANA_RUN] of them occur directly adjacent to each other
+    /// - At least [#WIN31J_MIN_KANA] hiragana/katakana double-byte characters are present.
+    /// - At least [#WIN31J_MIN_KANA_RUN] of them occur directly adjacent to each other
     ///   (no other byte in between) at least once.
     /// - The window is not valid UTF-8.
     ///
@@ -280,12 +241,12 @@ public final class TextSniffer {
     /// If the input is larger than the window, an incomplete character at the end of the window
     /// is ignored. If the whole input fits in the window, a trailing lone lead byte is rejected.
     /// Returns empty when the `windows-31j` charset is not available in the running JVM.
-    public static Optional<TextFormat> sniffWindows31j(MemorySegment seg) {
-        if (WINDOWS_31J == null) {
+    public static Optional<TextFormat> sniffWin31j(MemorySegment seg) {
+        if (WIN31J == null) {
             return Optional.empty();
         }
         long size = seg.byteSize();
-        if (size < 2 * W31J_MIN_KANA) {
+        if (size < 2 * WIN31J_MIN_KANA) {
             return Optional.empty();
         }
 
@@ -333,10 +294,10 @@ public final class TextSniffer {
             }
         }
 
-        if (kana < W31J_MIN_KANA || maxRun < W31J_MIN_KANA_RUN || isValidUtf8(seg, len, truncated)) {
+        if (kana < WIN31J_MIN_KANA || maxRun < WIN31J_MIN_KANA_RUN || isValidUtf8(seg, len, truncated)) {
             return Optional.empty();
         }
-        return Optional.of(new TextFormat(0, WINDOWS_31J, 1));
+        return Optional.of(new TextFormat(0, WIN31J, 1));
     }
 
     /// Strict UTF-8 validation (rejects overlong, surrogates and values above U+10FFFF).
@@ -379,6 +340,45 @@ public final class TextSniffer {
             i += n + 1;
         }
         return true;
+    }
+
+    private static boolean validateUtf32(
+        MemorySegment seg,
+        int start,
+        int len,
+        ValueLayout.OfInt layout,
+        int nulWords,
+        int maxNulls) {
+        for (int i = start; i < len; i += 4) {
+            int cp = seg.get(layout, i);
+            if (cp == 0) {
+                if (++nulWords > maxNulls) {
+                    return false;
+                }
+                continue;
+            }
+            if (!isPlausibleTextScalar(cp)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isValidScalar(int cp) {
+        return Integer.compareUnsigned(cp, 0x0010FFFF) <= 0
+            && (cp & 0xFFFFF800) != 0x0000D800;
+    }
+
+    /// A valid scalar that is neither a stray control character nor NUL.
+    /// NUL is handled separately by the callers because a limited number of NULs is tolerated.
+    private static boolean isPlausibleTextScalar(int cp) {
+        if (!isValidScalar(cp)) {
+            return false;
+        }
+        if (cp < 0x20) {
+            return cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f';
+        }
+        return cp < 0x7F || cp > 0x9F;
     }
 
 }

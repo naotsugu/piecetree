@@ -5,6 +5,8 @@
 !.editorconfig
 !.github/
 
+memo.md
+
 # Ignore Gradle project-specific cache directory
 .gradle
 

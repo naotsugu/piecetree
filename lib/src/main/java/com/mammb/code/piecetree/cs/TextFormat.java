@@ -1,4 +1,4 @@
-package com.mammb.code.piecetree.impl;
+package com.mammb.code.piecetree.cs;
 
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.Charset;
@@ -8,7 +8,8 @@ import java.util.Optional;
 /// @param charset the charset
 ///  Uses `UTF-16BE`/`UTF-16LE` instead of `UTF-16` (to avoid BOM handling),
 ///  and `UTF-32BE`/`UTF-32LE` instead of `UTF-32` for consistency.
-/// @param asciiUnit the byte width of an ASCII character
+/// @param asciiUnit the minimum code-unit size in bytes (1, 2, or 4).
+///  Values other than 1 trigger an abort of single-byte newline scanning once resolved.
 public record TextFormat(int bomSize, Charset charset, int asciiUnit) {
 
     public enum Endian { NA, LE, BE }

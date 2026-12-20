@@ -1,5 +1,6 @@
-package com.mammb.code.piecetree;
+package com.mammb.code.piecetree.core;
 
+/// Sparse line index over the immutable original file.
 public interface LineIndex {
 
     /// Byte offset where the given line starts.

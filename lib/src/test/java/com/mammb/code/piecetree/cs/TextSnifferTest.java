@@ -1,6 +1,5 @@
-package com.mammb.code.piecetree.impl;
+package com.mammb.code.piecetree.cs;
 
-import com.mammb.code.piecetree.impl.TextFormat;
 import org.junit.jupiter.api.Test;
 
 import java.lang.foreign.MemorySegment;
@@ -255,7 +254,7 @@ class TextSnifferTest {
     void windows31jWithKanaIsDetected() {
         assumeTrue(Charset.isSupported("windows-31j"));
         byte[] data = "こんにちは、世界。ファイルを開く".getBytes(W31J);
-        assertFormat(TextSniffer.sniffWindows31j(seg(data)), W31J, 1, new byte[0]);
+        assertFormat(TextSniffer.sniffWin31j(seg(data)), W31J, 1, new byte[0]);
         assertFormat(TextSniffer.sniff(seg(data)), W31J, 1, new byte[0]);
     }
 
@@ -263,28 +262,28 @@ class TextSnifferTest {
     void windows31jMixedWithAscii() {
         assumeTrue(Charset.isSupported("windows-31j"));
         byte[] data = "int x = 0; // 初期化してファイルを開く\r\n".getBytes(W31J);
-        assertFormat(TextSniffer.sniffWindows31j(seg(data)), W31J, 1, new byte[0]);
+        assertFormat(TextSniffer.sniffWin31j(seg(data)), W31J, 1, new byte[0]);
     }
 
     @Test
     void utf8JapaneseIsNotWindows31j() {
         assumeTrue(Charset.isSupported("windows-31j"));
         byte[] data = "こんにちは、世界。ファイルを開く".getBytes(StandardCharsets.UTF_8);
-        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+        assertTrue(TextSniffer.sniffWin31j(seg(data)).isEmpty());
     }
 
     @Test
     void eucJpIsNotWindows31j() {
         assumeTrue(Charset.isSupported("windows-31j") && Charset.isSupported("EUC-JP"));
         byte[] data = "こんにちは、世界。ファイルを開く".getBytes(Charset.forName("EUC-JP"));
-        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+        assertTrue(TextSniffer.sniffWin31j(seg(data)).isEmpty());
     }
 
     @Test
     void asciiAndKanaFreeTextAreEmpty() {
         assumeTrue(Charset.isSupported("windows-31j"));
-        assertTrue(TextSniffer.sniffWindows31j(seg("plain ascii text".getBytes(StandardCharsets.US_ASCII))).isEmpty());
-        assertTrue(TextSniffer.sniffWindows31j(seg("初期化処理終了".getBytes(W31J))).isEmpty());
+        assertTrue(TextSniffer.sniffWin31j(seg("plain ascii text".getBytes(StandardCharsets.US_ASCII))).isEmpty());
+        assertTrue(TextSniffer.sniffWin31j(seg("初期化処理終了".getBytes(W31J))).isEmpty());
     }
 
     @Test
@@ -292,7 +291,7 @@ class TextSnifferTest {
         assumeTrue(Charset.isSupported("windows-31j"));
         byte[] data = "こんにちは、世界。ファイルを開く".getBytes(W31J);
         data[data.length - 1] = (byte) 0xFF; // invalid trail byte
-        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+        assertTrue(TextSniffer.sniffWin31j(seg(data)).isEmpty());
     }
 
     @Test
@@ -300,14 +299,14 @@ class TextSnifferTest {
         assumeTrue(Charset.isSupported("windows-31j"));
         byte[] body = "こんにちは、世界。".getBytes(W31J);
         byte[] data = concat(body, bytes(0x82));
-        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+        assertTrue(TextSniffer.sniffWin31j(seg(data)).isEmpty());
     }
 
     @Test
     void windows1252CurlyQuotesAreNotWindows31j() {
         assumeTrue(Charset.isSupported("windows-31j"));
         byte[] data = "“Hello” he said — “Goodbye” and “Thanks” too.".getBytes(Charset.forName("windows-1252"));
-        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+        assertTrue(TextSniffer.sniffWin31j(seg(data)).isEmpty());
     }
 
     @Test
@@ -316,21 +315,21 @@ class TextSnifferTest {
         // A leading ASCII byte shifts the pairs to odd offsets, so the window ends right after a lead byte.
         byte[] data = ("a" + "あいうえお".repeat(10_000)).getBytes(W31J);
         assertTrue(data.length > TextSniffer.WINDOW);
-        assertFormat(TextSniffer.sniffWindows31j(seg(data)), W31J, 1, new byte[0]);
+        assertFormat(TextSniffer.sniffWin31j(seg(data)), W31J, 1, new byte[0]);
     }
 
     @Test
     void macRomanFrenchIsNotWindows31j() {
         assumeTrue(Charset.isSupported("windows-31j") && Charset.isSupported("x-MacRoman"));
         byte[] data = "École Élémentaire École Élémentaire".getBytes(Charset.forName("x-MacRoman"));
-        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+        assertTrue(TextSniffer.sniffWin31j(seg(data)).isEmpty());
     }
 
     @Test
     void scatteredKanaWithoutRunIsEmpty() {
         assumeTrue(Charset.isSupported("windows-31j"));
         byte[] data = "東京の天気は大阪の人口と京都の寺".getBytes(W31J);
-        assertTrue(TextSniffer.sniffWindows31j(seg(data)).isEmpty());
+        assertTrue(TextSniffer.sniffWin31j(seg(data)).isEmpty());
     }
 
     // ---- helpers ----
