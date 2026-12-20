@@ -8,6 +8,8 @@ import java.lang.foreign.MemorySegment;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
+import java.util.concurrent.CancellationException;
 
 public class DocumentReader {
 
@@ -30,5 +32,50 @@ public class DocumentReader {
 
     }
 
+    /// Indexes the lines that start in [s, e); both bounds are line starts (or EOF).
+    static ChunkedLineIndex.ChunkIndex indexChunk(MemorySegment seg, LineBreaks lb, long s, long e) {
+        int u = lb.unit();
+        // Every line takes at least one unit, which bounds the checkpoint count.
+        long bound = (e - s) / u / ChunkedLineIndex.STRIDE + 1;
+        long[] cp = new long[(int) Math.min(bound, 1 << 16)];
+        int cpCount = 0;
+        long lines = 0;
+        long lineStart = s;
+        while (lineStart < e) {
+            if (lines % ChunkedLineIndex.STRIDE == 0) {
+                if (Thread.interrupted()) throw new CancellationException();
+                if (cpCount == cp.length) cp = Arrays.copyOf(cp, cp.length * 2);
+                cp[cpCount++] = lineStart;
+            }
+            lines++;
+            long lf = findLf(seg, lb, lineStart, e);
+            lineStart = (lf < 0) ? e : lf + u;       // an unterminated last line ends at e
+        }
+        return new ChunkedLineIndex.ChunkIndex(s, e, lines, cpCount == cp.length ? cp : Arrays.copyOf(cp, cpCount));
+    }
+
+    /// First line start at or after {@code offset}; a line start exactly at offset counts.
+    /// {@code offset} must be unit-aligned (chunk offsets are multiples of DEFAULT_CHUNK).
+    static long boundary(MemorySegment seg, LineBreaks lb, long offset) {
+        long size = seg.byteSize();
+        if (offset <= 0) return 0;
+        if (offset >= size) return size;
+        int u = lb.unit();
+        long lf = findLf(seg, lb, offset - u, size);   // the LF may be the unit just before offset
+        return (lf < 0) ? size : lf + u;
+    }
+
+    /// lb.next() in bounded windows so that a huge single line can still be canceled.
+    static long findLf(MemorySegment seg, LineBreaks lb, long from, long to) {
+        for (long p = from; p < to; ) {
+            long q = Math.min(to, p + (4 << 20));        // 4 << 20 WINDOW: a multiple of 4, e.g. 4 MiB
+            long lf = lb.next(seg, p, q);
+            if (lf >= 0) return lf;
+            p = q;
+            if (p < to && Thread.interrupted())
+                throw new CancellationException();
+        }
+        return -1;
+    }
 
 }

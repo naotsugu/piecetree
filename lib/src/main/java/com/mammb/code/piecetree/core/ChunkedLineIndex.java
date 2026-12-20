@@ -32,7 +32,7 @@ public class ChunkedLineIndex implements LineIndex {
 
     public static final int STRIDE = 256;
 
-    /** cp[k] = offset of the (k * STRIDE)-th line that starts inside this chunk. */
+    /// `cp[k] = offset` of the (k * STRIDE)-th line that starts inside this chunk.
     public record ChunkIndex(long start, long end, long lineCount, long[] cp) { }
 
     private final MemorySegment seg;
@@ -42,14 +42,11 @@ public class ChunkedLineIndex implements LineIndex {
     private final boolean complete;
     private final boolean trailingEmptyLine; // file is empty or ends with LF => one more (empty) line
 
-    /**
-     * Creates a sparse line index over the given memory segment.
-     *
-     * @param seg the immutable memory segment backing the file
-     * @param lb the line-break detector for the target encoding
-     * @param chunks the ordered, non-overlapping chunk indices covering whole lines
-     * @param complete {@code true} if the entire file has been indexed; {@code false} for a partial prefix
-     */
+    /// Creates a sparse line index over the given memory segment.
+    /// @param seg the immutable memory segment backing the file
+    /// @param lb the line-break detector for the target encoding
+    /// @param chunks the ordered, non-overlapping chunk indices covering whole lines
+    /// @param complete {@code true} if the entire file has been indexed; {@code false} for a partial prefix
     public ChunkedLineIndex(MemorySegment seg, LineBreaks lb, ChunkIndex[] chunks, boolean complete) {
         this.seg = seg;
         this.lb = lb;
@@ -63,6 +60,12 @@ public class ChunkedLineIndex implements LineIndex {
         int u = lb.unit();
         this.trailingEmptyLine = complete &&
             (size == 0 || (size % u == 0 && lb.next(seg, size - u, size) >= 0));
+
+        assert chunks.length == 0 || chunks[0].start() == 0;
+        for (int i = 1; i < chunks.length; i++) {
+            assert chunks[i - 1].end() == chunks[i].start();
+        }
+        assert !complete || (chunks.length > 0 && chunks[chunks.length - 1].end() == seg.byteSize());
     }
 
     /// Total number of lines.
@@ -121,6 +124,7 @@ public class ChunkedLineIndex implements LineIndex {
      */
     @Override
     public long offsetToLine(long offset) {
+        if (offset < 0) return -1;
         int n = chunks.length;
         if (offset >= coveredBytes()) return complete ? lineCount() - 1 : -1;
         // Largest chunk whose start <= offset (empty chunks share their start with the next one).
@@ -151,9 +155,7 @@ public class ChunkedLineIndex implements LineIndex {
         return (q < 0) ? limit : q + lb.unit();
     }
 
-    /**
-     * Largest c in [0, n) with a[c] <= key (a is non-decreasing, key < a[n]).
-     */
+    /// Largest c in `[0, n)` with `a[c]` <= key (a is non-decreasing, key < `a[n]`).
     private static int lastAtMost(long[] a, int n, long key) {
         int lo = 0, hi = n - 1;
         while (lo < hi) {

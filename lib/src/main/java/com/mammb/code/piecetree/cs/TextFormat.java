@@ -2,6 +2,7 @@ package com.mammb.code.piecetree.cs;
 
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.Charset;
+import java.util.Locale;
 import java.util.Optional;
 
 /// Immutable text format.
@@ -24,7 +25,7 @@ public record TextFormat(int bomSize, Charset charset, int asciiUnit) {
         if (!hasBom()) return new byte[0];
         var cs = charset();
         if (cs == null) return new byte[0];
-        return switch (cs.name()) {
+        return switch (cs.name().toUpperCase(Locale.ROOT)) {
             case "UTF-8"                      -> new byte[] { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };
             case "UTF-16", "UTF-16BE"         -> new byte[] { (byte) 0xFE, (byte) 0xFF };
             case "UTF-16LE", "X-UTF-16LE-BOM" -> new byte[] { (byte) 0xFF, (byte) 0xFE };
