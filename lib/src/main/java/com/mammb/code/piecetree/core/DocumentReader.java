@@ -18,6 +18,7 @@ public class DocumentReader {
 
     /// Chunk size : 16 MiB
     public static final long DEFAULT_CHUNK = 16L << 20;
+    private static final long WINDOW = 4L << 20; // multiple of 8 (SWAR word size)
 
     private final ExecutorService executor;
     private final long chunkSize;
@@ -39,10 +40,10 @@ public class DocumentReader {
             int n = (int) Math.max(1, (seg.byteSize() + chunkSize - 1) / chunkSize);
             if (n == 1) {
                 // TODO full sync
-                return new BasicDocument(arena, seg);
+                return new BasicDocument(arena, seg, fmt.charset(), fmt.hasBom());
             } else {
                 // TODO sync proc chunks[0]
-                var loadingDoc = new LoadingDocument(arena, seg);
+                var loadingDoc = new LoadingDocument(arena, seg, fmt.charset());
                 // TODO async chunks[1..n] if complete -> loadingDoc.notify(COMPLETE, new BasicDocument(arena, seg))
                 return loadingDoc;
             }
@@ -90,7 +91,7 @@ public class DocumentReader {
     /// lb.next() in bounded windows so that a huge single line can still be canceled.
     static long findLf(MemorySegment seg, LineBreaks lb, long from, long to) {
         for (long p = from; p < to; ) {
-            long q = Math.min(to, p + (4 << 20));  // (4 << 20) WINDOW: a multiple of 4, e.g. 4 MiB
+            long q = Math.min(to, p + WINDOW);
             long lf = lb.next(seg, p, q);
             if (lf >= 0) return lf;
             p = q;
