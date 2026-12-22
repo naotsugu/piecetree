@@ -27,7 +27,8 @@ public final class Utf32Probe implements CharsetProbe {
     }
 
     public Utf32Probe(boolean bigEndian, int missLimit) {
-        if (missLimit < 0) throw new IllegalArgumentException("missLimit: " + missLimit);
+        if (missLimit < 0)
+            throw new IllegalArgumentException("missLimit: " + missLimit);
         this.bigEndian = bigEndian;
         this.missLimit = missLimit;
     }
@@ -53,7 +54,7 @@ public final class Utf32Probe implements CharsetProbe {
         // Fast path: the word holds exactly two code units
         if (skip == 0 && carried == 0) {
             return accept((int) (word >>> 32), offset)
-                && accept((int) word, offset < 0 ? -1 : offset + 4);
+                && accept((int) word, (offset < 0) ? -1 : offset + 4);
         }
 
         // Slow path: assemble code units byte by byte
@@ -62,7 +63,7 @@ public final class Utf32Probe implements CharsetProbe {
             if (++carried == 4) {
                 carried = 0;
                 // The unit may have started in the previous word
-                if (!accept(carry, offset < 0 ? -1 : offset + i - 3)) return false;
+                if (!accept(carry, (offset < 0) ? -1 : offset + i - 3)) return false;
             }
         }
         return true;
@@ -86,7 +87,7 @@ public final class Utf32Probe implements CharsetProbe {
     @Override
     public double confidence() {
         if (!viable || units == 0) return 0.0;
-        int missCount = misses == null ? 0 : misses.size();
+        int missCount = (misses == null) ? 0 : misses.size();
         if (bom && missCount == 0) return 1.0;
         // Tolerated misses count as implausible units
         double ratio = (double) plausible / (units + missCount);

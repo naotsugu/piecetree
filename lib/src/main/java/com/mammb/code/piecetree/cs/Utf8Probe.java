@@ -1,13 +1,125 @@
 package com.mammb.code.piecetree.cs;
 
+import java.util.ArrayList;
+import java.util.List;
+
+/// UTF-8 probe (RFC 3629; CESU-8 is not supported).
 public final class Utf8Probe implements CharsetProbe {
+
+    private final int missLimit;
+    private List<Long> misses;
+    private long lastOffset = -1;
+
+    // Remaining continuation bytes of the current sequence
+    private int need;
+    // Valid range of the next continuation byte
+    private int min;
+    private int max;
+    private long leadOffset;
+
+    private boolean viable = true;
+    private boolean bom;
+    private long chars;
+    private long multiByte;
+    private long controls;
+
+    public Utf8Probe() {
+        this(0);
+    }
+
+    public Utf8Probe(int missLimit) {
+        if (missLimit < 0)
+            throw new IllegalArgumentException("missLimit: " + missLimit);
+        this.missLimit = missLimit;
+    }
+
     @Override
-    public boolean feed(long unsignedByte, long offset) {
-        return false;
+    public boolean feed(long word, long offset) {
+        if (!viable) return false;
+        // A pending sequence cannot continue into an unrelated chunk
+        if (offset >= 0 && lastOffset >= 0 && offset != lastOffset + 8) {
+            need = 0;
+        }
+        lastOffset = offset;
+        if (offset == 0 && (word >>> 40) == 0xEFBBBFL) {
+            bom = true;
+        }
+
+        // Fast path: eight printable ASCII bytes
+        if (need == 0 && (word & 0x8080808080808080L) == 0
+            && ((word - 0x2020202020202020L) & 0x8080808080808080L) == 0) {
+            chars += 8;
+            return true;
+        }
+        for (int i = 0; i < 8; i++) {
+            int b = (int) (word >>> (56 - 8 * i)) & 0xFF;
+            if (!accept(b, offset < 0 ? -1 : offset + i)) return false;
+        }
+        return true;
+    }
+
+    /// Accepts a single byte. Also used for trailing bytes that do not fill a word.
+    public boolean accept(int b, long offset) {
+        if (!viable) return false;
+        if (need > 0) {
+            if (b >= min && b <= max) {
+                min = 0x80;
+                max = 0xBF;
+                if (--need == 0) {
+                    chars++;
+                    multiByte++;
+                }
+                return true;
+            }
+            // Truncated sequence: report it, then reprocess this byte
+            need = 0;
+            if (!miss(leadOffset)) return false;
+        }
+        if (b < 0x80) {
+            chars++;
+            if (b < 0x20 && b != '\t' && b != '\n' && b != '\r' && b != '\f' && b != 0x1B) controls++;
+            return true;
+        }
+        if (b < 0xC2 || b > 0xF4) return miss(offset);
+        leadOffset = offset;
+        need = b < 0xE0 ? 1 : b < 0xF0 ? 2 : 3;
+        // Exclude overlong forms, surrogates and values above U+10FFFF
+        min = b == 0xE0 ? 0xA0 : b == 0xF0 ? 0x90 : 0x80;
+        max = b == 0xED ? 0x9F : b == 0xF4 ? 0x8F : 0xBF;
+        return true;
+    }
+
+    /// Call once at the end of the stream to detect a dangling high surrogate.
+    public boolean finish() {
+        if (viable && need > 0) {
+            need = 0;
+            return miss(leadOffset);
+        }
+        return viable;
     }
 
     @Override
     public double confidence() {
-        return 0;
+        int missCount = (misses == null) ? 0 : misses.size();
+        long total = chars + missCount;
+        if (!viable || total == 0) return 0.0;
+        if (bom && missCount == 0) return 1.0;
+        double text = (double) (chars - controls) / total;
+        // Pure ASCII is ambiguous; each valid multibyte sequence is strong evidence
+        double evidence = 0.5 + 0.5 * (1 - Math.pow(0.5, multiByte));
+        double validity = (missCount == 0) ? 1.0 : (double) multiByte / (multiByte + missCount);
+        return evidence * validity * text * text;
+    }
+
+    @Override
+    public List<Long> missOffsets() {
+        return (misses == null) ? List.of() : List.copyOf(misses);
+    }
+
+    private boolean miss(long offset) {
+        if (missLimit == 0) return viable = false;
+        if (misses == null) misses = new ArrayList<>();
+        misses.add(offset);
+        return viable = misses.size() < missLimit;
     }
 }
