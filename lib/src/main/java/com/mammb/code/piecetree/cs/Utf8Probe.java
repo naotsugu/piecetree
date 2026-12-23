@@ -34,32 +34,33 @@ public final class Utf8Probe implements CharsetProbe {
     }
 
     @Override
-    public boolean feed(long word, long offset) {
+    public boolean feed(long word, int length, long offset, boolean last) {
         if (!viable) return false;
         // A pending sequence cannot continue into an unrelated chunk
-        if (offset >= 0 && lastOffset >= 0 && offset != lastOffset + 8) {
-            need = 0;
-        }
+        if (offset >= 0 && lastOffset >= 0 && offset != lastOffset + 8) need = 0;
         lastOffset = offset;
-        if (offset == 0 && (word >>> 40) == 0xEFBBBFL) {
-            bom = true;
-        }
+        if (offset == 0 && length >= 3 && (word >>> 40) == 0xEFBBBFL) bom = true;
 
         // Fast path: eight printable ASCII bytes
-        if (need == 0 && (word & 0x8080808080808080L) == 0
+        if (length == 8 && need == 0 && (word & 0x8080808080808080L) == 0
             && ((word - 0x2020202020202020L) & 0x8080808080808080L) == 0) {
             chars += 8;
             return true;
         }
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < length; i++) {
             int b = (int) (word >>> (56 - 8 * i)) & 0xFF;
             if (!accept(b, offset < 0 ? -1 : offset + i)) return false;
+        }
+        if (last && need > 0) {
+            // Truncated sequence at the end of the stream
+            need = 0;
+            return miss(leadOffset);
         }
         return true;
     }
 
-    /// Accepts a single byte. Also used for trailing bytes that do not fill a word.
-    public boolean accept(int b, long offset) {
+    /// Accepts a single byte.
+    private boolean accept(int b, long offset) {
         if (!viable) return false;
         if (need > 0) {
             if (b >= min && b <= max) {
@@ -89,31 +90,27 @@ public final class Utf8Probe implements CharsetProbe {
         return true;
     }
 
-    /// Call once at the end of the stream to detect a dangling high surrogate.
-    public boolean finish() {
-        if (viable && need > 0) {
-            need = 0;
-            return miss(leadOffset);
-        }
-        return viable;
-    }
-
+    /// Returns 1.0 for a BOM without misses. Otherwise, the score is the product of:
+    ///
+    /// - evidence: 0.5 for ASCII only, approaching 1.0 as valid multibyte sequences accumulate
+    /// - validity: the share of multibyte sequences among sequences plus recorded misses
+    /// - text: the squared share of non-control characters
     @Override
     public double confidence() {
-        int missCount = (misses == null) ? 0 : misses.size();
+        int missCount = misses == null ? 0 : misses.size();
         long total = chars + missCount;
         if (!viable || total == 0) return 0.0;
         if (bom && missCount == 0) return 1.0;
         double text = (double) (chars - controls) / total;
-        // Pure ASCII is ambiguous; each valid multibyte sequence is strong evidence
+        // Pure ASCII is ambiguous; each valid multi-byte sequence is strong evidence
         double evidence = 0.5 + 0.5 * (1 - Math.pow(0.5, multiByte));
-        double validity = (missCount == 0) ? 1.0 : (double) multiByte / (multiByte + missCount);
+        double validity = missCount == 0 ? 1.0 : (double) multiByte / (multiByte + missCount);
         return evidence * validity * text * text;
     }
 
     @Override
     public List<Long> missOffsets() {
-        return (misses == null) ? List.of() : List.copyOf(misses);
+        return misses == null ? List.of() : List.copyOf(misses);
     }
 
     private boolean miss(long offset) {

@@ -39,6 +39,8 @@ public class DocumentReader {
             LineBreaks lb = LineBreaks.of(fmt.charset());
             int n = (int) Math.max(1, (seg.byteSize() + chunkSize - 1) / chunkSize);
             if (n == 1) {
+                var chunkIndex = indexChunk(seg, lb, 0, boundary(seg, lb, chunkSize));
+
                 // TODO full sync
                 return new BasicDocument(arena, seg, fmt.charset(), fmt.hasBom());
             } else {

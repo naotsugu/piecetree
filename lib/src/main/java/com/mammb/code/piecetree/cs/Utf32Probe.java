@@ -27,14 +27,13 @@ public final class Utf32Probe implements CharsetProbe {
     }
 
     public Utf32Probe(boolean bigEndian, int missLimit) {
-        if (missLimit < 0)
-            throw new IllegalArgumentException("missLimit: " + missLimit);
+        if (missLimit < 0) throw new IllegalArgumentException("missLimit: " + missLimit);
         this.bigEndian = bigEndian;
         this.missLimit = missLimit;
     }
 
     @Override
-    public boolean feed(long word, long offset) {
+    public boolean feed(long word, int length, long offset, boolean last) {
         if (!viable) return false;
 
         // Continuity is checked only when both offsets are known
@@ -44,35 +43,43 @@ public final class Utf32Probe implements CharsetProbe {
         }
         lastOffset = offset;
 
-        if (offset == 0 && order((int) (word >>> 32)) == 0xFEFF) {
+        if (offset == 0 && length >= 4 && order((int) (word >>> 32)) == 0xFEFF) {
             bom = true;
         }
 
         // At the start of a new run, skip to the next 4-byte boundary of the file
         int skip = (carried == 0 && offset >= 0) ? (int) (-offset & 3) : 0;
 
-        // Fast path: the word holds exactly two code units
-        if (skip == 0 && carried == 0) {
-            return accept((int) (word >>> 32), offset)
-                && accept((int) word, (offset < 0) ? -1 : offset + 4);
+        if (skip == 0 && carried == 0 && length == 8) {
+            // Fast path: the word holds exactly two code units
+            if (!(accept((int) (word >>> 32), offset)
+                && accept((int) word, offset < 0 ? -1 : offset + 4))) {
+                return false;
+            }
+        } else {
+            // Slow path: assemble code units byte by byte
+            for (int i = skip; i < length; i++) {
+                carry = (carry << 8) | ((int) (word >>> (56 - 8 * i)) & 0xFF);
+                if (++carried == 4) {
+                    carried = 0;
+                    // The unit may have started in the previous word
+                    if (!accept(carry, offset < 0 ? -1 : offset + i - 3)) return false;
+                }
+            }
         }
 
-        // Slow path: assemble code units byte by byte
-        for (int i = skip; i < 8; i++) {
-            carry = (carry << 8) | ((int) (word >>> (56 - 8 * i)) & 0xFF);
-            if (++carried == 4) {
-                carried = 0;
-                // The unit may have started in the previous word
-                if (!accept(carry, (offset < 0) ? -1 : offset + i - 3)) return false;
-            }
+        if (last && carried > 0) {
+            // Incomplete code unit at the end of the stream
+            long start = offset < 0 ? -1 : offset + length - carried;
+            carried = 0;
+            return miss(start);
         }
         return true;
     }
 
     /// Accepts one code unit as read in big-endian order.
-    /// Also used for a trailing 4-byte unit that does not fill a word.
     /// @param offset byte offset of the code unit, or -1 if unknown
-    public boolean accept(int raw, long offset) {
+    private boolean accept(int raw, long offset) {
         if (!viable) return false;
         int cp = order(raw);
         // Reject values above U+10FFFF and surrogate code points
@@ -84,10 +91,13 @@ public final class Utf32Probe implements CharsetProbe {
         return true;
     }
 
+    /// Returns 1.0 for a BOM without misses. Otherwise, the score is the squared share of
+    /// plausible code points (not control, private use or unassigned), scaled by the amount
+    /// of evidence ({@code n / (n + 4)}). Recorded misses count as implausible units.
     @Override
     public double confidence() {
         if (!viable || units == 0) return 0.0;
-        int missCount = (misses == null) ? 0 : misses.size();
+        int missCount = misses == null ? 0 : misses.size();
         if (bom && missCount == 0) return 1.0;
         // Tolerated misses count as implausible units
         double ratio = (double) plausible / (units + missCount);

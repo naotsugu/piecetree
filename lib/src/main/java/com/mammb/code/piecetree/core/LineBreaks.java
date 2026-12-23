@@ -37,17 +37,17 @@ public sealed interface LineBreaks {
         private static final OfLong LE_LONG = JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
         @Override
-        public long next(MemorySegment s, long from, long to) {
+        public long next(MemorySegment seg, long from, long to) {
             long i = from;
             for (; i + 8 <= to; i += 8) {
-                long x = s.get(LE_LONG, i) ^ NL;            // LF bytes become 0x00
+                long x = seg.get(LE_LONG, i) ^ NL;            // LF bytes become 0x00
                 long t = ~(((x & LOW7) + LOW7) | x | LOW7); // 0x80 exactly at zero bytes
                 if (t != 0) {
                     return i + (Long.numberOfTrailingZeros(t) >>> 3);
                 }
             }
             for (; i < to; i++) {
-                if (s.get(JAVA_BYTE, i) == '\n') {
+                if (seg.get(JAVA_BYTE, i) == '\n') {
                     return i;
                 }
             }
@@ -68,12 +68,12 @@ public sealed interface LineBreaks {
         private static final OfLong  LE_LONG  = JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
         @Override
-        public long next(MemorySegment s, long from, long to) {
+        public long next(MemorySegment seg, long from, long to) {
             // By reading it in little-endian, the least significant bits always reside at the lowest memory address.
             long nl = bigEndian ? 0x0A000A000A000A00L : 0x000A000A000A000AL;
             long i = from;
             for (; i + 8 <= to; i += 8) {
-                long x = s.get(LE_LONG, i) ^ nl;
+                long x = seg.get(LE_LONG, i) ^ nl;
                 long t = ~(((x & LOW15) + LOW15) | x | LOW15);
                 if (t != 0) {
                     int unitIndex = Long.numberOfTrailingZeros(t) >>> 4;
@@ -82,7 +82,7 @@ public sealed interface LineBreaks {
             }
             var shortLayout = bigEndian ? BE_SHORT : LE_SHORT;
             for (; i + 2 <= to; i += 2) {
-                if (s.get(shortLayout, i) == 0x000A) {
+                if (seg.get(shortLayout, i) == 0x000A) {
                     return i;
                 }
             }
@@ -103,12 +103,12 @@ public sealed interface LineBreaks {
         private static final OfLong LE_LONG = JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
         @Override
-        public long next(MemorySegment s, long from, long to) {
+        public long next(MemorySegment seg, long from, long to) {
             // By reading it in little-endian, the least significant bits always reside at the lowest memory address.
             long nl = bigEndian ? 0x0A0000000A000000L : 0x0000000A0000000AL;
             long i = from;
             for (; i + 8 <= to; i += 8) {
-                long x = s.get(LE_LONG, i) ^ nl;
+                long x = seg.get(LE_LONG, i) ^ nl;
                 long t = ~(((x & LOW31) + LOW31) | x | LOW31);
                 if (t != 0) {
                     int unitIndex = Long.numberOfTrailingZeros(t) >>> 5;
@@ -117,7 +117,7 @@ public sealed interface LineBreaks {
             }
             var intLayout = bigEndian ? BE_INT : LE_INT;
             for (; i + 4 <= to; i += 4) {
-                if (s.get(intLayout, i) == 0x0000000A) {
+                if (seg.get(intLayout, i) == 0x0000000A) {
                     return i;
                 }
             }

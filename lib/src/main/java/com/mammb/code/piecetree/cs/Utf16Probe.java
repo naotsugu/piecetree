@@ -1,5 +1,4 @@
 package com.mammb.code.piecetree.cs;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,7 +19,7 @@ public final class Utf16Probe implements CharsetProbe {
     private boolean viable = true;
     private boolean bom;
     private long chars;
-    // Characters in U+0000...U+00FF that look like text (space, newline, ASCII, ...)
+    // Characters in U+0000..U+00FF that look like text (space, newline, ASCII, ...)
     private long anchors;
     private double score;
 
@@ -29,14 +28,13 @@ public final class Utf16Probe implements CharsetProbe {
     }
 
     public Utf16Probe(boolean bigEndian, int missLimit) {
-        if (missLimit < 0)
-            throw new IllegalArgumentException("missLimit: " + missLimit);
+        if (missLimit < 0) throw new IllegalArgumentException("missLimit: " + missLimit);
         this.bigEndian = bigEndian;
         this.missLimit = missLimit;
     }
 
     @Override
-    public boolean feed(long word, long offset) {
+    public boolean feed(long word, int length, long offset, boolean last) {
         if (!viable) return false;
 
         // Continuity is checked only when both offsets are known
@@ -46,7 +44,7 @@ public final class Utf16Probe implements CharsetProbe {
         }
         lastOffset = offset;
 
-        if (offset == 0) {
+        if (offset == 0 && length >= 2) {
             int first = order((int) (word >>> 48));
             if (first == 0xFEFF) bom = true;
             // A reversed BOM means the other byte order
@@ -56,23 +54,34 @@ public final class Utf16Probe implements CharsetProbe {
         // Skip one byte if a new run starts in the middle of a code unit
         int i = (carry < 0 && offset >= 0) ? (int) (offset & 1) : 0;
 
-        if (carry >= 0) {
+        if (carry >= 0 && length > 0) {
             int raw = (carry << 8) | (int) (word >>> 56);
             carry = -1;
-            if (!accept(raw, (offset < 0) ? -1 : offset - 1)) return false;
+            if (!accept(raw, offset < 0 ? -1 : offset - 1)) return false;
             i = 1;
         }
-        for (; i + 1 < 8; i += 2) {
+        for (; i + 1 < length; i += 2) {
             int raw = (int) (word >>> (48 - 8 * i)) & 0xFFFF;
-            if (!accept(raw, (offset < 0) ? -1 : offset + i)) return false;
+            if (!accept(raw, offset < 0 ? -1 : offset + i)) return false;
         }
-        if (i == 7) carry = (int) word & 0xFF;
+        if (i == length - 1) carry = (int) (word >>> (56 - 8 * i)) & 0xFF;
+
+        if (last) {
+            // A high surrogate or a single byte left at the end of the stream
+            if (high != 0) {
+                high = 0;
+                if (!miss(highOffset)) return false;
+            }
+            if (carry >= 0) {
+                carry = -1;
+                return miss(offset < 0 ? -1 : offset + length - 1);
+            }
+        }
         return true;
     }
 
     /// Accepts one code unit as read in big-endian order.
-    /// Also used for trailing code units that do not fill a word.
-    public boolean accept(int raw, long offset) {
+    private boolean accept(int raw, long offset) {
         if (!viable) return false;
         char c = (char) order(raw);
 
@@ -96,18 +105,18 @@ public final class Utf16Probe implements CharsetProbe {
         return true;
     }
 
-    /// Call once at the end of the stream to detect a dangling high surrogate.
-    public boolean finish() {
-        if (viable && high != 0) {
-            high = 0;
-            return miss(highOffset);
-        }
-        return viable;
-    }
-
+    /// Returns 1.0 for a BOM without misses. Otherwise, the score is the average
+    /// character weight, scaled by the amount of evidence ({@code n / (n + 4)}):
+    ///
+    /// - ASCII, kana and full-width forms weigh 1.0, kanji 0.6, other defined characters 0.3.
+    ///   Controls, private use, unassigned code points and byte-swapped TAB, LF, CR and
+    ///   space weigh 0.
+    /// - Recorded misses count as characters with weight 0.
+    /// - Without any character in U+0000..U+00FF the score is multiplied by 0.3, because
+    ///   8-bit text read as UTF-16 never produces them.
     @Override
     public double confidence() {
-        int missCount = (misses == null) ? 0 : misses.size();
+        int missCount = misses == null ? 0 : misses.size();
         long total = chars + missCount;
         if (!viable || total == 0) return 0.0;
         if (bom && missCount == 0) return 1.0;
@@ -119,7 +128,7 @@ public final class Utf16Probe implements CharsetProbe {
 
     @Override
     public List<Long> missOffsets() {
-        return (misses == null) ? List.of() : List.copyOf(misses);
+        return misses == null ? List.of() : List.copyOf(misses);
     }
 
     private void add(int cp) {

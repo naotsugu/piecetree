@@ -40,12 +40,20 @@ class Utf8ProbeTest {
         assertEquals(1.0, probe.confidence());
     }
 
-    // Feeds whole words, then the remaining bytes, then finishes
-    private static boolean feed(Utf8Probe probe, byte[] data) {
-        var buffer = ByteBuffer.wrap(data);
+    // Feeds whole words, then the remaining bytes
+    private static boolean feed(CharsetProbe probe, byte[] data) {
+        boolean viable = true;
         int i = 0;
-        for (; i + 8 <= data.length; i += 8) probe.feed(buffer.getLong(i), i);
-        for (; i < data.length; i++) probe.accept(data[i] & 0xFF, i);
-        return probe.finish();
+        for (; i + 8 <= data.length; i += 8) {
+            long word = ByteBuffer.wrap(data).getLong(i);
+            viable = probe.feed(word, i, i + 8 >= data.length);
+        }
+        int rest = data.length - i;
+        if (rest > 0) {
+            long word = 0;
+            for (int k = 0; k < rest; k++) word |= (data[i + k] & 0xFFL) << (56 - 8 * k);
+            viable = probe.feed(word, rest, i, true);
+        }
+        return viable;
     }
 }

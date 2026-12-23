@@ -14,8 +14,43 @@ class Win31JProbeTest {
     @Test
     void acceptsJapanese() {
         var probe = new Win31JProbe();
-        assertTrue(feed(probe, "abcdefgこんにちは、世界。①髙\n".getBytes(WIN31J)));
+        assertTrue(feed(probe, "abcdefgこんにちは、世界。①\n".getBytes(WIN31J)));
         assertTrue(probe.confidence() > 0.8);
+    }
+
+    @Test
+    void toleratesIsolatedRareCharacters() {
+        // Level 2 kanji, IBM extension (HIGH LADDER) and the user-defined area
+        for (String rare : List.of("\u5F0C", "\u9AD9", "\uE000")) {
+            String text = "日本語の文章を読んでいます。\n".repeat(4) + rare + "終わり\n";
+            assertTrue(feed(new Win31JProbe(), text.getBytes(WIN31J)), rare);
+        }
+    }
+
+    @Test
+    void eliminatesOnConsecutiveRareCharacters() {
+        assertTrue(feed(new Win31JProbe(), "あ\u5F0C\u5F0Cい".getBytes(WIN31J)));
+        assertFalse(feed(new Win31JProbe(), "あ\u5F0C\u9AD9\uE000い".getBytes(WIN31J)));
+    }
+
+    @Test
+    void eliminatesWhenRareCharactersAreFrequent() {
+        // One rare character in every seven, never consecutive
+        String text = "日本語の文章\u5F0C".repeat(10);
+        assertFalse(feed(new Win31JProbe(), text.getBytes(WIN31J)));
+    }
+
+    @Test
+    void favorsHiraganaAndLevel1Kanji() {
+        var prose = new Win31JProbe();
+        feed(prose, "日本語の文章を読んでいます。\n".repeat(5).getBytes(WIN31J));
+        var greek = new Win31JProbe();
+        feed(greek, "αβγδεζηθ\n".repeat(5).getBytes(WIN31J));
+        var katakana = new Win31JProbe();
+        feed(katakana, "コンピュータ\n".repeat(5).getBytes(WIN31J));
+        assertTrue(prose.confidence() > 0.8);
+        assertTrue(greek.confidence() < 0.4);
+        assertTrue(katakana.confidence() < prose.confidence());
     }
 
     @Test
@@ -38,18 +73,26 @@ class Win31JProbeTest {
         var utf8 = new Utf8Probe();
         var win = new Win31JProbe();
         for (long word : new long[] {0x4142434445464748L, 0x494A4B4C4D4E4F0AL}) {
-            utf8.feed(word, -1);
-            win.feed(word, -1);
+            utf8.feed(word, -1, false);
+            win.feed(word, -1, false);
         }
         assertTrue(utf8.confidence() > win.confidence());
     }
 
-    // Feeds whole words, then the remaining bytes, then finishes
-    private static boolean feed(Win31JProbe probe, byte[] data) {
-        var buffer = ByteBuffer.wrap(data);
+    // Feeds whole words, then the remaining bytes
+    private static boolean feed(CharsetProbe probe, byte[] data) {
+        boolean viable = true;
         int i = 0;
-        for (; i + 8 <= data.length; i += 8) probe.feed(buffer.getLong(i), i);
-        for (; i < data.length; i++) probe.accept(data[i] & 0xFF, i);
-        return probe.finish();
+        for (; i + 8 <= data.length; i += 8) {
+            long word = ByteBuffer.wrap(data).getLong(i);
+            viable = probe.feed(word, i, i + 8 >= data.length);
+        }
+        int rest = data.length - i;
+        if (rest > 0) {
+            long word = 0;
+            for (int k = 0; k < rest; k++) word |= (data[i + k] & 0xFFL) << (56 - 8 * k);
+            viable = probe.feed(word, rest, i, true);
+        }
+        return viable;
     }
 }
