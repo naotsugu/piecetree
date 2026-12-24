@@ -73,8 +73,8 @@ class Win31JProbeTest {
         var utf8 = new Utf8Probe();
         var win = new Win31JProbe();
         for (long word : new long[] {0x4142434445464748L, 0x494A4B4C4D4E4F0AL}) {
-            utf8.feed(word, -1, false);
-            win.feed(word, -1, false);
+            utf8.feed(word, 8, -1, false);
+            win.feed(word, 8, -1, false);
         }
         assertTrue(utf8.confidence() > win.confidence());
     }
@@ -85,7 +85,7 @@ class Win31JProbeTest {
         int i = 0;
         for (; i + 8 <= data.length; i += 8) {
             long word = ByteBuffer.wrap(data).getLong(i);
-            viable = probe.feed(word, i, i + 8 >= data.length);
+            viable = probe.feed(word, 8, i, i + 8 >= data.length);
         }
         int rest = data.length - i;
         if (rest > 0) {

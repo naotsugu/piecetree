@@ -34,31 +34,31 @@ class Utf16ProbeTest {
 
     @Test
     void handlesBom() {
-        assertFalse(new Utf16Probe(true).feed(0xFFFE_4100_4200_4300L, 0, false));
+        assertFalse(new Utf16Probe(true).feed(0xFFFE_4100_4200_4300L, 8, 0, false));
         var probe = new Utf16Probe(true);
-        assertTrue(probe.feed(0xFEFF_0041_0042_0043L, 0, false));
+        assertTrue(probe.feed(0xFEFF_0041_0042_0043L, 8, 0, false));
         assertEquals(1.0, probe.confidence());
     }
 
     @Test
     void joinsSurrogatePairSplitAcrossWords() {
         var probe = new Utf16Probe(true);
-        assertTrue(probe.feed(0x0041_0042_0043_D83DL, 0, false));
-        assertTrue(probe.feed(0xDE00_0041_0042_0043L, 8, true));
+        assertTrue(probe.feed(0x0041_0042_0043_D83DL, 8, 0, false));
+        assertTrue(probe.feed(0xDE00_0041_0042_0043L, 8, 8, true));
     }
 
     @Test
     void recordsLoneSurrogates() {
         var probe = new Utf16Probe(true, 8);
-        assertTrue(probe.feed(0x0041_DC00_0042_D800L, 0, false));
-        assertTrue(probe.feed(0x0043_0044_0045_D800L, 8, true));
+        assertTrue(probe.feed(0x0041_DC00_0042_D800L, 8, 0, false));
+        assertTrue(probe.feed(0x0043_0044_0045_D800L, 8, 8, true));
         assertEquals(List.of(2L, 6L, 14L), probe.missOffsets());
     }
 
     @Test
     void rejectsLoneSurrogateByDefault() {
         var probe = new Utf16Probe(true);
-        assertFalse(probe.feed(0x0041_DC00_0042_0043L, 0, false));
+        assertFalse(probe.feed(0x0041_DC00_0042_0043L, 8, 0, false));
         assertEquals(List.of(), probe.missOffsets());
     }
 
@@ -85,7 +85,7 @@ class Utf16ProbeTest {
         int i = 0;
         for (; i + 8 <= data.length; i += 8) {
             long word = ByteBuffer.wrap(data).getLong(i);
-            viable = probe.feed(word, offset + i, i + 8 >= data.length);
+            viable = probe.feed(word, 8, offset + i, i + 8 >= data.length);
         }
         int rest = data.length - i;
         if (rest > 0) {

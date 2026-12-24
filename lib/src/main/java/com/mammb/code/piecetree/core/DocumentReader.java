@@ -6,10 +6,13 @@ import com.mammb.code.piecetree.core.ChunkedLineIndex.ChunkIndex;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -19,6 +22,7 @@ public class DocumentReader {
     /// Chunk size : 16 MiB
     public static final long DEFAULT_CHUNK = 16L << 20;
     private static final long WINDOW = 4L << 20; // multiple of 8 (SWAR word size)
+    private static final ValueLayout.OfLong LE_LONG = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
     private final ExecutorService executor;
     private final long chunkSize;
@@ -53,6 +57,16 @@ public class DocumentReader {
         } catch (Throwable t) {
             arena.close();
             throw t;
+        }
+    }
+
+    private static MemorySegment map(Path path, Arena arena) {
+        try (FileChannel ch = FileChannel.open(path, StandardOpenOption.READ)) {
+            return (ch.size() == 0)
+                ? MemorySegment.NULL
+                : ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size(), arena);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
         }
     }
 
@@ -101,16 +115,6 @@ public class DocumentReader {
                 throw new CancellationException();
         }
         return -1;
-    }
-
-    private static MemorySegment map(Path path, Arena arena) {
-        try (FileChannel ch = FileChannel.open(path, StandardOpenOption.READ)) {
-            return (ch.size() == 0)
-                ? MemorySegment.NULL
-                : ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size(), arena);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
     }
 
 }

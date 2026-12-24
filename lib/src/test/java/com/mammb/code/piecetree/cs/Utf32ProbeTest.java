@@ -32,23 +32,23 @@ class Utf32ProbeTest {
 
     @Test
     void rejectsSurrogateAndOutOfRange() {
-        assertFalse(new Utf32Probe(true).feed(0x0000D800_00000041L, 0, false));
-        assertFalse(new Utf32Probe(true).feed(0x00000041_00110000L, 0, false));
-        assertTrue(new Utf32Probe(true).feed(0x0010FFFD_00000041L, 0, false));
+        assertFalse(new Utf32Probe(true).feed(0x0000D800_00000041L, 8, 0, false));
+        assertFalse(new Utf32Probe(true).feed(0x00000041_00110000L, 8, 0, false));
+        assertTrue(new Utf32Probe(true).feed(0x0010FFFD_00000041L, 8, 0, false));
     }
 
     @Test
     void doesNotRecordByDefault() {
         var probe = new Utf32Probe(true);
-        assertFalse(probe.feed(0x00000041_00110000L, 0, false));
+        assertFalse(probe.feed(0x00000041_00110000L, 8, 0, false));
         assertEquals(List.of(), probe.missOffsets());
     }
 
     @Test
     void recordsMissesUpToLimit() {
         var probe = new Utf32Probe(true, 2);
-        assertTrue(probe.feed(0x00000041_00110000L, 0, false));
-        assertFalse(probe.feed(0x00000042_0000D800L, 8, false));
+        assertTrue(probe.feed(0x00000041_00110000L, 8, 0, false));
+        assertFalse(probe.feed(0x00000042_0000D800L, 8, 8, false));
         assertEquals(List.of(4L, 12L), probe.missOffsets());
         assertEquals(0.0, probe.confidence());
     }
@@ -67,15 +67,15 @@ class Utf32ProbeTest {
     void dropsPartialUnitOnDiscontinuity() {
         var probe = new Utf32Probe(true, 4);
         // Leaves two bytes pending
-        assertTrue(probe.feed(0x0000_00000041_0000L, 2, false));
-        assertTrue(probe.feed(0x00000042_00000043L, 800, false));
+        assertTrue(probe.feed(0x0000_00000041_0000L, 8, 2, false));
+        assertTrue(probe.feed(0x00000042_00000043L, 8, 800, false));
         assertEquals(List.of(), probe.missOffsets());
     }
 
     @Test
     void reportsUnknownOffsetAsMinusOne() {
         var probe = new Utf32Probe(true, 1);
-        assertFalse(probe.feed(0x00110000_00000041L, -1, false));
+        assertFalse(probe.feed(0x00110000_00000041L, 8, -1, false));
         assertEquals(List.of(-1L), probe.missOffsets());
     }
 
@@ -92,7 +92,7 @@ class Utf32ProbeTest {
         int i = 0;
         for (; i + 8 <= data.length; i += 8) {
             long word = ByteBuffer.wrap(data).getLong(i);
-            viable = probe.feed(word, offset + i, i + 8 >= data.length);
+            viable = probe.feed(word, 8, offset + i, i + 8 >= data.length);
         }
         int rest = data.length - i;
         if (rest > 0) {

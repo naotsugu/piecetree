@@ -27,7 +27,8 @@ public final class Utf32Probe implements CharsetProbe {
     }
 
     public Utf32Probe(boolean bigEndian, int missLimit) {
-        if (missLimit < 0) throw new IllegalArgumentException("missLimit: " + missLimit);
+        if (missLimit < 0)
+            throw new IllegalArgumentException("missLimit: " + missLimit);
         this.bigEndian = bigEndian;
         this.missLimit = missLimit;
     }

@@ -46,7 +46,7 @@ class Utf8ProbeTest {
         int i = 0;
         for (; i + 8 <= data.length; i += 8) {
             long word = ByteBuffer.wrap(data).getLong(i);
-            viable = probe.feed(word, i, i + 8 >= data.length);
+            viable = probe.feed(word, 8, i, i + 8 >= data.length);
         }
         int rest = data.length - i;
         if (rest > 0) {

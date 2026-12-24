@@ -85,7 +85,8 @@ public final class Win31JProbe implements CharsetProbe {
     }
 
     public Win31JProbe(int missLimit) {
-        if (missLimit < 0) throw new IllegalArgumentException("missLimit: " + missLimit);
+        if (missLimit < 0)
+            throw new IllegalArgumentException("missLimit: " + missLimit);
         this.missLimit = missLimit;
     }
 
