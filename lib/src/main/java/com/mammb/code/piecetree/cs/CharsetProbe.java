@@ -6,14 +6,12 @@ public interface CharsetProbe {
 
     /// Advances the state machine with up to eight bytes.
     ///
-    /// @param word the bytes read in big-endian order; only the first {@code length} bytes
-    ///             (the most significant ones) are used
-    /// @param length number of valid bytes in {@code word}, 1 to 8
-    /// @param offset byte offset of the first byte in the stream, or -1 if unknown
-    /// @param last {@code true} if no more bytes follow, so that a truncated sequence
-    ///             at the end of the stream can be detected
+    /// @param word the bytes read in big-endian order; if fewer than eight bytes remain,
+    ///             they must be placed in the most significant bytes
+    /// @param offset byte offset of the first byte in the stream
+    /// @param totalSize total number of bytes in the stream
     /// @return {@code true} if this charset remains viable
-    boolean feed(long word, int length, long offset, boolean last);
+    boolean feed(long word, long offset, long totalSize);
 
     /// Returns how plausible it is that the bytes fed so far are encoded in this charset.
     ///

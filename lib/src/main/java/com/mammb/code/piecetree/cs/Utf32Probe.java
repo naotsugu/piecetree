@@ -34,27 +34,31 @@ public final class Utf32Probe implements CharsetProbe {
     }
 
     @Override
-    public boolean feed(long word, int length, long offset, boolean last) {
+    public boolean feed(long word, long offset, long totalSize) {
+        if (offset < 0 || totalSize < 0) {
+            throw new IllegalArgumentException("offset: " + offset + ", totalSize: " + totalSize);
+        }
         if (!viable) return false;
 
         // Continuity is checked only when both offsets are known
-        if (offset >= 0 && lastOffset >= 0 && offset != lastOffset + 8) {
+        if (lastOffset >= 0 && offset != lastOffset + 8) {
             carry = 0;
             carried = 0;
         }
         lastOffset = offset;
+        int length = Math.clamp(totalSize - offset, 0, 8);
 
         if (offset == 0 && length >= 4 && order((int) (word >>> 32)) == 0xFEFF) {
             bom = true;
         }
 
         // At the start of a new run, skip to the next 4-byte boundary of the file
-        int skip = (carried == 0 && offset >= 0) ? (int) (-offset & 3) : 0;
+        int skip = (carried == 0) ? (int) (-offset & 3) : 0;
 
         if (skip == 0 && carried == 0 && length == 8) {
             // Fast path: the word holds exactly two code units
             if (!(accept((int) (word >>> 32), offset)
-                && accept((int) word, offset < 0 ? -1 : offset + 4))) {
+                && accept((int) word, offset + 4))) {
                 return false;
             }
         } else {
@@ -64,14 +68,14 @@ public final class Utf32Probe implements CharsetProbe {
                 if (++carried == 4) {
                     carried = 0;
                     // The unit may have started in the previous word
-                    if (!accept(carry, offset < 0 ? -1 : offset + i - 3)) return false;
+                    if (!accept(carry, offset + i - 3)) return false;
                 }
             }
         }
 
-        if (last && carried > 0) {
+        if (offset + 8 >= totalSize && carried > 0) {
             // Incomplete code unit at the end of the stream
-            long start = offset < 0 ? -1 : offset + length - carried;
+            long start = offset + length - carried;
             carried = 0;
             return miss(start);
         }

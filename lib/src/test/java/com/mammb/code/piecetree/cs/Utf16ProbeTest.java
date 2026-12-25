@@ -34,31 +34,31 @@ class Utf16ProbeTest {
 
     @Test
     void handlesBom() {
-        assertFalse(new Utf16Probe(true).feed(0xFFFE_4100_4200_4300L, 8, 0, false));
+        assertFalse(new Utf16Probe(true).feed(0xFFFE_4100_4200_4300L, 0, 8));
         var probe = new Utf16Probe(true);
-        assertTrue(probe.feed(0xFEFF_0041_0042_0043L, 8, 0, false));
+        assertTrue(probe.feed(0xFEFF_0041_0042_0043L, 0, 8));
         assertEquals(1.0, probe.confidence());
     }
 
     @Test
     void joinsSurrogatePairSplitAcrossWords() {
         var probe = new Utf16Probe(true);
-        assertTrue(probe.feed(0x0041_0042_0043_D83DL, 8, 0, false));
-        assertTrue(probe.feed(0xDE00_0041_0042_0043L, 8, 8, true));
+        assertTrue(probe.feed(0x0041_0042_0043_D83DL, 0, 16));
+        assertTrue(probe.feed(0xDE00_0041_0042_0043L, 8, 16));
     }
 
     @Test
     void recordsLoneSurrogates() {
         var probe = new Utf16Probe(true, 8);
-        assertTrue(probe.feed(0x0041_DC00_0042_D800L, 8, 0, false));
-        assertTrue(probe.feed(0x0043_0044_0045_D800L, 8, 8, true));
+        assertTrue(probe.feed(0x0041_DC00_0042_D800L, 0, 16));
+        assertTrue(probe.feed(0x0043_0044_0045_D800L, 8, 16));
         assertEquals(List.of(2L, 6L, 14L), probe.missOffsets());
     }
 
     @Test
     void rejectsLoneSurrogateByDefault() {
         var probe = new Utf16Probe(true);
-        assertFalse(probe.feed(0x0041_DC00_0042_0043L, 8, 0, false));
+        assertFalse(probe.feed(0x0041_DC00_0042_0043L, 0, 8));
         assertEquals(List.of(), probe.missOffsets());
     }
 
@@ -75,23 +75,19 @@ class Utf16ProbeTest {
     @Test
     void reportsOddByteAtEnd() {
         var probe = new Utf16Probe(true, 2);
-        assertTrue(probe.feed(0x0041_0000_0000_0000L, 3, 0, true));
+        assertTrue(probe.feed(0x0041_0000_0000_0000L, 0, 3));
         assertEquals(List.of(2L), probe.missOffsets());
     }
 
-    // Feeds whole words, then the remaining bytes
+    // Feeds eight bytes at a time; the tail is left-aligned in the last word
     private static boolean feed(CharsetProbe probe, byte[] data, long offset) {
         boolean viable = true;
-        int i = 0;
-        for (; i + 8 <= data.length; i += 8) {
-            long word = ByteBuffer.wrap(data).getLong(i);
-            viable = probe.feed(word, 8, offset + i, i + 8 >= data.length);
-        }
-        int rest = data.length - i;
-        if (rest > 0) {
+        long total = offset + data.length;
+        for (int i = 0; i < data.length; i += 8) {
+            int rest = Math.min(8, data.length - i);
             long word = 0;
             for (int k = 0; k < rest; k++) word |= (data[i + k] & 0xFFL) << (56 - 8 * k);
-            viable = probe.feed(word, rest, offset + i, true);
+            viable = probe.feed(word, offset + i, total);
         }
         return viable;
     }

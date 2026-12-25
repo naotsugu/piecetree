@@ -91,10 +91,14 @@ public final class Win31JProbe implements CharsetProbe {
     }
 
     @Override
-    public boolean feed(long word, int length, long offset, boolean last) {
+    public boolean feed(long word, long offset, long totalSize) {
+        if (offset < 0 || totalSize < 0) {
+            throw new IllegalArgumentException("offset: " + offset + ", totalSize: " + totalSize);
+        }
         if (!viable) return false;
-        if (offset >= 0 && lastOffset >= 0 && offset != lastOffset + 8) lead = 0;
+        if (lastOffset >= 0 && offset != lastOffset + 8) lead = 0;
         lastOffset = offset;
+        int length = Math.clamp(totalSize - offset, 0, 8);
 
         // Fast path: eight printable ASCII bytes
         if (length == 8 && lead == 0 && (word & 0x8080808080808080L) == 0
@@ -105,9 +109,9 @@ public final class Win31JProbe implements CharsetProbe {
         }
         for (int i = 0; i < length; i++) {
             int b = (int) (word >>> (56 - 8 * i)) & 0xFF;
-            if (!accept(b, offset < 0 ? -1 : offset + i)) return false;
+            if (!accept(b, offset + i)) return false;
         }
-        if (last && lead != 0) {
+        if (offset + 8 >= totalSize && lead != 0) {
             // Truncated pair at the end of the stream
             lead = 0;
             return miss(leadOffset);

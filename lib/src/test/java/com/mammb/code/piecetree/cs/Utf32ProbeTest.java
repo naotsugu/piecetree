@@ -32,23 +32,23 @@ class Utf32ProbeTest {
 
     @Test
     void rejectsSurrogateAndOutOfRange() {
-        assertFalse(new Utf32Probe(true).feed(0x0000D800_00000041L, 8, 0, false));
-        assertFalse(new Utf32Probe(true).feed(0x00000041_00110000L, 8, 0, false));
-        assertTrue(new Utf32Probe(true).feed(0x0010FFFD_00000041L, 8, 0, false));
+        assertFalse(new Utf32Probe(true).feed(0x0000D800_00000041L, 0, 8));
+        assertFalse(new Utf32Probe(true).feed(0x00000041_00110000L, 0, 8));
+        assertTrue(new Utf32Probe(true).feed(0x0010FFFD_00000041L, 0, 8));
     }
 
     @Test
     void doesNotRecordByDefault() {
         var probe = new Utf32Probe(true);
-        assertFalse(probe.feed(0x00000041_00110000L, 8, 0, false));
+        assertFalse(probe.feed(0x00000041_00110000L, 0, 8));
         assertEquals(List.of(), probe.missOffsets());
     }
 
     @Test
     void recordsMissesUpToLimit() {
         var probe = new Utf32Probe(true, 2);
-        assertTrue(probe.feed(0x00000041_00110000L, 8, 0, false));
-        assertFalse(probe.feed(0x00000042_0000D800L, 8, 8, false));
+        assertTrue(probe.feed(0x00000041_00110000L, 0, 16));
+        assertFalse(probe.feed(0x00000042_0000D800L, 8, 16));
         assertEquals(List.of(4L, 12L), probe.missOffsets());
         assertEquals(0.0, probe.confidence());
     }
@@ -67,38 +67,27 @@ class Utf32ProbeTest {
     void dropsPartialUnitOnDiscontinuity() {
         var probe = new Utf32Probe(true, 4);
         // Leaves two bytes pending
-        assertTrue(probe.feed(0x0000_00000041_0000L, 8, 2, false));
-        assertTrue(probe.feed(0x00000042_00000043L, 8, 800, false));
+        assertTrue(probe.feed(0x0000_00000041_0000L, 2, 1000));
+        assertTrue(probe.feed(0x00000042_00000043L, 800, 1000));
         assertEquals(List.of(), probe.missOffsets());
-    }
-
-    @Test
-    void reportsUnknownOffsetAsMinusOne() {
-        var probe = new Utf32Probe(true, 1);
-        assertFalse(probe.feed(0x00110000_00000041L, 8, -1, false));
-        assertEquals(List.of(-1L), probe.missOffsets());
     }
 
     @Test
     void reportsIncompleteUnitAtEnd() {
         var probe = new Utf32Probe(true, 2);
-        assertTrue(probe.feed(0x0000004100000000L, 6, 0, true));
+        assertTrue(probe.feed(0x0000004100000000L, 0, 6));
         assertEquals(List.of(4L), probe.missOffsets());
     }
 
-    // Feeds whole words, then the remaining bytes
+    // Feeds eight bytes at a time; the tail is left-aligned in the last word
     private static boolean feed(CharsetProbe probe, byte[] data, long offset) {
         boolean viable = true;
-        int i = 0;
-        for (; i + 8 <= data.length; i += 8) {
-            long word = ByteBuffer.wrap(data).getLong(i);
-            viable = probe.feed(word, 8, offset + i, i + 8 >= data.length);
-        }
-        int rest = data.length - i;
-        if (rest > 0) {
+        long total = offset + data.length;
+        for (int i = 0; i < data.length; i += 8) {
+            int rest = Math.min(8, data.length - i);
             long word = 0;
             for (int k = 0; k < rest; k++) word |= (data[i + k] & 0xFFL) << (56 - 8 * k);
-            viable = probe.feed(word, rest, offset + i, true);
+            viable = probe.feed(word, offset + i, total);
         }
         return viable;
     }

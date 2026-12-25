@@ -35,7 +35,10 @@ public final class Utf16Probe implements CharsetProbe {
     }
 
     @Override
-    public boolean feed(long word, int length, long offset, boolean last) {
+    public boolean feed(long word, long offset, long totalSize) {
+        if (offset < 0 || totalSize < 0) {
+            throw new IllegalArgumentException("offset: " + offset + ", totalSize: " + totalSize);
+        }
         if (!viable) return false;
 
         // Continuity is checked only when both offsets are known
@@ -44,6 +47,7 @@ public final class Utf16Probe implements CharsetProbe {
             high = 0;
         }
         lastOffset = offset;
+        int length = Math.clamp(totalSize - offset, 0, 8);
 
         if (offset == 0 && length >= 2) {
             int first = order((int) (word >>> 48));
@@ -67,7 +71,7 @@ public final class Utf16Probe implements CharsetProbe {
         }
         if (i == length - 1) carry = (int) (word >>> (56 - 8 * i)) & 0xFF;
 
-        if (last) {
+        if (offset + 8 >= totalSize) {
             // A high surrogate or a single byte left at the end of the stream
             if (high != 0) {
                 high = 0;
