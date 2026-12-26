@@ -3,6 +3,8 @@ package com.mammb.code.piecetree.core;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
+import java.nio.charset.Charset;
+import java.util.Locale;
 import java.util.Objects;
 
 public abstract class MemorySegments {
@@ -37,63 +39,156 @@ public abstract class MemorySegments {
         return word;
     }
 
+    // -- scan ----------------------------------------------------------------
+
+    public interface Scan {
+        long apply(long from, long to);
+    }
+
+    public static Scan nextLf(MemorySegment seg, Charset cs) {
+        if (cs == null) return (from, to) -> nextLfByte(seg, from, to);
+        return switch (cs.name().toUpperCase(Locale.ROOT)) {
+            case "UTF-16", "UTF-16BE"         -> (from, to) -> nextLfUtf16BE(seg, from, to);
+            case "UTF-16LE", "X-UTF-16LE-BOM" -> (from, to) -> nextLfUtf16LE(seg, from, to);
+            case "UTF-32", "UTF-32BE", "X-UTF-32BE-BOM" -> (from, to) -> nextLfUtf32BE(seg, from, to);
+            case "UTF-32LE", "X-UTF-32LE-BOM" -> (from, to) -> nextLfUtf32LE(seg, from, to);
+            default -> (from, to) -> nextLfByte(seg, from, to);
+        };
+    }
+
+    public static Scan countLf(MemorySegment seg, Charset cs) {
+        if (cs == null) return (from, to) -> countLfByte(seg, from, to);
+        return switch (cs.name().toUpperCase(Locale.ROOT)) {
+            case "UTF-16", "UTF-16BE"         -> (from, to) -> countLfUtf16BE(seg, from, to);
+            case "UTF-16LE", "X-UTF-16LE-BOM" -> (from, to) -> countLfUtf16LE(seg, from, to);
+            case "UTF-32", "UTF-32BE", "X-UTF-32BE-BOM" -> (from, to) -> countLfUtf32BE(seg, from, to);
+            case "UTF-32LE", "X-UTF-32LE-BOM" -> (from, to) -> countLfUtf32LE(seg, from, to);
+            default -> (from, to) -> countLfByte(seg, from, to);
+        };
+    }
+
+    public static Scan countLf(MemorySegment seg, Charset cs, Feeder feeder) {
+        if (cs == null) return (from, to) -> countLfByte(seg, from, to, feeder);
+        return switch (cs.name().toUpperCase(Locale.ROOT)) {
+            case "UTF-16", "UTF-16BE"         -> (from, to) -> countLfUtf16BE(seg, from, to, feeder);
+            case "UTF-16LE", "X-UTF-16LE-BOM" -> (from, to) -> countLfUtf16LE(seg, from, to, feeder);
+            case "UTF-32", "UTF-32BE", "X-UTF-32BE-BOM" -> (from, to) -> countLfUtf32BE(seg, from, to, feeder);
+            case "UTF-32LE", "X-UTF-32LE-BOM" -> (from, to) -> countLfUtf32LE(seg, from, to, feeder);
+            default -> (from, to) -> countLfByte(seg, from, to, feeder);
+        };
+    }
+
+    public static Scan nextLfUntil(MemorySegment seg, Charset cs, int n) {
+        if (cs == null) return (from, to) -> MemorySegments.nextLfUntilByte(seg, from, to, n);
+        return switch (cs.name().toUpperCase(Locale.ROOT)) {
+            case "UTF-16", "UTF-16BE"         -> (from, to) -> MemorySegments.nextLfUntilUtf16BE(seg, from, to, n);
+            case "UTF-16LE", "X-UTF-16LE-BOM" -> (from, to) -> MemorySegments.nextLfUntilUtf16LE(seg, from, to, n);
+            case "UTF-32", "UTF-32BE", "X-UTF-32BE-BOM" -> (from, to) -> MemorySegments.nextLfUntilUtf32BE(seg, from, to, n);
+            case "UTF-32LE", "X-UTF-32LE-BOM" -> (from, to) -> MemorySegments.nextLfUntilUtf32LE(seg, from, to, n);
+            default -> (from, to) -> MemorySegments.nextLfUntilByte(seg, from, to, n);
+        };
+    }
+
+    public static Scan nextLfUntil(MemorySegment seg, Charset cs, int n, Feeder feeder) {
+        if (cs == null) return (from, to) -> MemorySegments.nextLfUntilByte(seg, from, to, n, feeder);
+        return switch (cs.name().toUpperCase(Locale.ROOT)) {
+            case "UTF-16", "UTF-16BE"         -> (from, to) -> MemorySegments.nextLfUntilUtf16BE(seg, from, to, n, feeder);
+            case "UTF-16LE", "X-UTF-16LE-BOM" -> (from, to) -> MemorySegments.nextLfUntilUtf16LE(seg, from, to, n, feeder);
+            case "UTF-32", "UTF-32BE", "X-UTF-32BE-BOM" -> (from, to) -> MemorySegments.nextLfUntilUtf32BE(seg, from, to, n, feeder);
+            case "UTF-32LE", "X-UTF-32LE-BOM" -> (from, to) -> MemorySegments.nextLfUntilUtf32LE(seg, from, to, n, feeder);
+            default -> (from, to) -> MemorySegments.nextLfUntilByte(seg, from, to, n, feeder);
+        };
+    }
+
     // -- next ----------------------------------------------------------------
 
     public static long nextLfByte(MemorySegment seg, long from, long to) {
-        return scan(seg, from, to, 1, LF_BYTE, LOW_8, 1, null);
+        return find(seg, from, to, 1, LF_BYTE, LOW_8, 1, null);
     }
-    public static long nextLfUtf16Le(MemorySegment seg, long from, long to) {
-        return scan(seg, from, to, 1, LF_UTF16_LE, LOW_16, 2, null);
+    public static long nextLfUtf16LE(MemorySegment seg, long from, long to) {
+        return find(seg, from, to, 1, LF_UTF16_LE, LOW_16, 2, null);
     }
-    public static long nextLfUtf16Be(MemorySegment seg, long from, long to) {
-        return scan(seg, from, to, 1, LF_UTF16_BE, LOW_16, 2, null);
+    public static long nextLfUtf16BE(MemorySegment seg, long from, long to) {
+        return find(seg, from, to, 1, LF_UTF16_BE, LOW_16, 2, null);
     }
-    public static long nextLfUtf32Le(MemorySegment seg, long from, long to) {
-        return scan(seg, from, to, 1, LF_UTF32_LE, LOW_32, 4, null);
+    public static long nextLfUtf32LE(MemorySegment seg, long from, long to) {
+        return find(seg, from, to, 1, LF_UTF32_LE, LOW_32, 4, null);
     }
-    public static long nextLfUtf32Be(MemorySegment seg, long from, long to) {
-        return scan(seg, from, to, 1, LF_UTF32_BE, LOW_32, 4, null);
+    public static long nextLfUtf32BE(MemorySegment seg, long from, long to) {
+        return find(seg, from, to, 1, LF_UTF32_BE, LOW_32, 4, null);
     }
 
     // -- next until ----------------------------------------------------------
 
     public static long nextLfUntilByte(MemorySegment seg, long from, long to, long n) {
-        return scan(seg, from, to, n, LF_BYTE, LOW_8, 1, null);
+        return find(seg, from, to, n, LF_BYTE, LOW_8, 1, null);
     }
-    public static long nextLfUntilUtf16Le(MemorySegment seg, long from, long to, long n) {
-        return scan(seg, from, to, n, LF_UTF16_LE, LOW_16, 2, null);
+    public static long nextLfUntilUtf16LE(MemorySegment seg, long from, long to, long n) {
+        return find(seg, from, to, n, LF_UTF16_LE, LOW_16, 2, null);
     }
-    public static long nextLfUntilUtf16Be(MemorySegment seg, long from, long to, long n) {
-        return scan(seg, from, to, n, LF_UTF16_BE, LOW_16, 2, null);
+    public static long nextLfUntilUtf16BE(MemorySegment seg, long from, long to, long n) {
+        return find(seg, from, to, n, LF_UTF16_BE, LOW_16, 2, null);
     }
-    public static long nextLfUntilUtf32Le(MemorySegment seg, long from, long to, long n) {
-        return scan(seg, from, to, n, LF_UTF32_LE, LOW_32, 4, null);
+    public static long nextLfUntilUtf32LE(MemorySegment seg, long from, long to, long n) {
+        return find(seg, from, to, n, LF_UTF32_LE, LOW_32, 4, null);
     }
-    public static long nextLfUntilUtf32Be(MemorySegment seg, long from, long to, long n) {
-        return scan(seg, from, to, n, LF_UTF32_BE, LOW_32, 4, null);
+    public static long nextLfUntilUtf32BE(MemorySegment seg, long from, long to, long n) {
+        return find(seg, from, to, n, LF_UTF32_BE, LOW_32, 4, null);
+    }
+
+    public static long nextLfUntilByte(MemorySegment seg, long from, long to, long n, Feeder feeder) {
+        return find(seg, from, to, n, LF_BYTE, LOW_8, 1, feeder);
+    }
+    public static long nextLfUntilUtf16LE(MemorySegment seg, long from, long to, long n, Feeder feeder) {
+        return find(seg, from, to, n, LF_UTF16_LE, LOW_16, 2, feeder);
+    }
+    public static long nextLfUntilUtf16BE(MemorySegment seg, long from, long to, long n, Feeder feeder) {
+        return find(seg, from, to, n, LF_UTF16_BE, LOW_16, 2, feeder);
+    }
+    public static long nextLfUntilUtf32LE(MemorySegment seg, long from, long to, long n, Feeder feeder) {
+        return find(seg, from, to, n, LF_UTF32_LE, LOW_32, 4, feeder);
+    }
+    public static long nextLfUntilUtf32BE(MemorySegment seg, long from, long to, long n, Feeder feeder) {
+        return find(seg, from, to, n, LF_UTF32_BE, LOW_32, 4, feeder);
     }
 
     // -- count ---------------------------------------------------------------
 
     public static long countLfByte(MemorySegment seg, long from, long to) {
-        return count(seg, from, to, LF_BYTE, LOW_8);
+        return count(seg, from, to, LF_BYTE, LOW_8, null);
     }
     public static long countLfUtf16LE(MemorySegment seg, long from, long to) {
-        return count(seg, from, to, LF_UTF16_LE, LOW_16);
+        return count(seg, from, to, LF_UTF16_LE, LOW_16, null);
     }
     public static long countLfUtf16BE(MemorySegment seg, long from, long to) {
-        return count(seg, from, to, LF_UTF16_BE, LOW_16);
+        return count(seg, from, to, LF_UTF16_BE, LOW_16, null);
     }
     public static long countLfUtf32LE(MemorySegment seg, long from, long to) {
-        return count(seg, from, to, LF_UTF32_LE, LOW_32);
+        return count(seg, from, to, LF_UTF32_LE, LOW_32, null);
     }
     public static long countLfUtf32BE(MemorySegment seg, long from, long to) {
-        return count(seg, from, to, LF_UTF32_BE, LOW_32);
+        return count(seg, from, to, LF_UTF32_BE, LOW_32, null);
+    }
+
+    public static long countLfByte(MemorySegment seg, long from, long to, Feeder feeder) {
+        return count(seg, from, to, LF_BYTE, LOW_8, feeder);
+    }
+    public static long countLfUtf16LE(MemorySegment seg, long from, long to, Feeder feeder) {
+        return count(seg, from, to, LF_UTF16_LE, LOW_16, feeder);
+    }
+    public static long countLfUtf16BE(MemorySegment seg, long from, long to, Feeder feeder) {
+        return count(seg, from, to, LF_UTF16_BE, LOW_16, feeder);
+    }
+    public static long countLfUtf32LE(MemorySegment seg, long from, long to, Feeder feeder) {
+        return count(seg, from, to, LF_UTF32_LE, LOW_32, feeder);
+    }
+    public static long countLfUtf32BE(MemorySegment seg, long from, long to, Feeder feeder) {
+        return count(seg, from, to, LF_UTF32_BE, LOW_32, feeder);
     }
 
     // -- private -------------------------------------------------------------
 
-    private static long scan(MemorySegment seg, long from, long to, long n,
+    private static long find(MemorySegment seg, long from, long to, long n,
             long nl, long low, int unit, Feeder feeder) {
         Objects.checkFromToIndex(from, to, seg.byteSize());
         if (n < 1) {
@@ -120,11 +215,12 @@ public abstract class MemorySegments {
         return -1;
     }
 
-    private static long count(MemorySegment seg, long from, long to, long nl, long low) {
+    private static long count(MemorySegment seg, long from, long to, long nl, long low, Feeder feeder) {
         Objects.checkFromToIndex(from, to, seg.byteSize());
         long count = 0;
         for (long i = from; i < to; i += 8) {
             long word = word(seg, i);
+            if (feeder != null) feeder.feed(word, i, seg.byteSize());
             count += Long.bitCount(lfBits(word, i, to, nl, low));
         }
         return count;

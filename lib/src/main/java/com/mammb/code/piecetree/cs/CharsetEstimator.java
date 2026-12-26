@@ -30,4 +30,15 @@ public class CharsetEstimator {
         this.maxDetectionBytes = maxDetectionBytes;
     }
 
+    public static CharsetEstimator of() {
+        return null;
+    }
+
+    public boolean feed(long word, long offset, long totalSize) {
+        return true;
+    }
+    public Charset charset() {
+        return null;
+    }
+
 }

@@ -6,7 +6,7 @@ import java.nio.charset.Charset;
 
 // TODO
 public class LoadingDocument implements Document {
-    public LoadingDocument(Arena arena, MemorySegment seg, Charset charset) {
+    public LoadingDocument(Arena arena, MemorySegment seg, Charset charset, boolean hasBom) {
     }
 
     @Override
