@@ -23,7 +23,7 @@ public final class TextSniffer {
     private static final ValueLayout.OfInt JAVA_INT_LE_UNALIGNED =
         ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
     private static final ValueLayout.OfLong JAVA_LONG_BE_UNALIGNED =
-        ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
+        ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);// TODO LE
 
     private static final Charset GB18030 =
         Charset.isSupported("GB18030") ? Charset.forName("GB18030") : null;

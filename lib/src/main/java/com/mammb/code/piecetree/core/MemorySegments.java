@@ -192,9 +192,9 @@ public abstract class MemorySegments {
         }
         for (long i = from; i < to; i += 8) {
             long word = word(seg, i);
-            if (feeder != null) feeder.feed(word, i, seg.byteSize());
             long t = lfBits(word, i, to, nl, low);
             if (t == 0) {
+                if (feeder != null) feeder.feed(word, i, seg.byteSize());
                 continue; // Most words have no LF, so skip the bit counting.
             }
             int found = Long.bitCount(t);
@@ -204,7 +204,11 @@ public abstract class MemorySegments {
                     t &= t - 1;
                 }
                 // Byte index of that bit, rounded down to the lane start.
-                return i + ((Long.numberOfTrailingZeros(t) >>> 3) & -unit);
+                long ret = i + ((Long.numberOfTrailingZeros(t) >>> 3) & -unit);
+                if (feeder != null) feeder.feed(word, i, ret + unit);
+                return ret;
+            } else {
+                if (feeder != null) feeder.feed(word, i, seg.byteSize());
             }
             n -= found;
         }

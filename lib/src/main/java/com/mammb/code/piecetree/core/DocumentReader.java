@@ -99,7 +99,9 @@ public class DocumentReader {
         long lines = 0;
         long offset = from;
         while (offset < to) {
-            if (cpCount == cp.length) cp = Arrays.copyOf(cp, cp.length * 2);
+            if (cpCount == cp.length) {
+                cp = Arrays.copyOf(cp, cp.length * 2);
+            }
             cp[cpCount++] = offset;
             offset = nextSt.apply(offset, to);
             if (offset < 0) {
