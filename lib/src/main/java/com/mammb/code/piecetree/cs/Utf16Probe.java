@@ -42,7 +42,7 @@ public final class Utf16Probe implements CharsetProbe {
         if (!viable) return false;
 
         // Continuity is checked only when both offsets are known
-        if (offset >= 0 && lastOffset >= 0 && offset != lastOffset + 8) {
+        if (lastOffset >= 0 && offset != lastOffset + 8) {
             carry = -1;
             high = 0;
         }
@@ -50,26 +50,26 @@ public final class Utf16Probe implements CharsetProbe {
         int length = Math.clamp(totalSize - offset, 0, 8);
 
         if (offset == 0 && length >= 2) {
-            int first = order((int) (word >>> 48));
+            int first = order((int) word & 0xFFFF);
             if (first == 0xFEFF) bom = true;
             // A reversed BOM means the other byte order
             if (first == 0xFFFE) return viable = false;
         }
 
         // Skip one byte if a new run starts in the middle of a code unit
-        int i = (carry < 0 && offset >= 0) ? (int) (offset & 1) : 0;
+        int i = carry < 0 ? (int) (offset & 1) : 0;
 
         if (carry >= 0 && length > 0) {
-            int raw = (carry << 8) | (int) (word >>> 56);
+            int raw = carry | (((int) word & 0xFF) << 8);
             carry = -1;
-            if (!accept(raw, offset < 0 ? -1 : offset - 1)) return false;
+            if (!accept(raw, offset - 1)) return false;
             i = 1;
         }
         for (; i + 1 < length; i += 2) {
-            int raw = (int) (word >>> (48 - 8 * i)) & 0xFFFF;
-            if (!accept(raw, offset < 0 ? -1 : offset + i)) return false;
+            int raw = (int) (word >>> (8 * i)) & 0xFFFF;
+            if (!accept(raw, offset + i)) return false;
         }
-        if (i == length - 1) carry = (int) (word >>> (56 - 8 * i)) & 0xFF;
+        if (i == length - 1) carry = (int) (word >>> (8 * i)) & 0xFF;
 
         if (offset + 8 >= totalSize) {
             // A high surrogate or a single byte left at the end of the stream
@@ -79,13 +79,13 @@ public final class Utf16Probe implements CharsetProbe {
             }
             if (carry >= 0) {
                 carry = -1;
-                return miss(offset < 0 ? -1 : offset + length - 1);
+                return miss(offset + length - 1);
             }
         }
         return true;
     }
 
-    /// Accepts one code unit as read in big-endian order.
+    /// Accepts one code unit as read in little-endian order.
     private boolean accept(int raw, long offset) {
         if (!viable) return false;
         char c = (char) order(raw);
@@ -110,15 +110,6 @@ public final class Utf16Probe implements CharsetProbe {
         return true;
     }
 
-    /// Returns 1.0 for a BOM without misses. Otherwise, the score is the average
-    /// character weight, scaled by the amount of evidence ({@code n / (n + 4)}):
-    ///
-    /// - ASCII, kana and full-width forms weigh 1.0, kanji 0.6, other defined characters 0.3.
-    ///   Controls, private use, unassigned code points and byte-swapped TAB, LF, CR and
-    ///   space weigh 0.
-    /// - Recorded misses count as characters with weight 0.
-    /// - Without any character in U+0000..U+00FF the score is multiplied by 0.3, because
-    ///   8-bit text read as UTF-16 never produces them.
     @Override
     public double confidence() {
         int missCount = misses == null ? 0 : misses.size();
@@ -165,6 +156,6 @@ public final class Utf16Probe implements CharsetProbe {
     }
 
     private int order(int raw) {
-        return bigEndian ? raw : Character.reverseBytes((char) raw);
+        return bigEndian ? Character.reverseBytes((char) raw) : raw;
     }
 }

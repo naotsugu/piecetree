@@ -48,27 +48,29 @@ public final class Utf32Probe implements CharsetProbe {
         lastOffset = offset;
         int length = Math.clamp(totalSize - offset, 0, 8);
 
-        if (offset == 0 && length >= 4 && order((int) (word >>> 32)) == 0xFEFF) {
+        if (offset == 0 && length >= 4 && order((int) word) == 0xFEFF) {
             bom = true;
         }
 
         // At the start of a new run, skip to the next 4-byte boundary of the file
-        int skip = (carried == 0) ? (int) (-offset & 3) : 0;
+        int skip = carried == 0 ? (int) (-offset & 3) : 0;
 
         if (skip == 0 && carried == 0 && length == 8) {
             // Fast path: the word holds exactly two code units
-            if (!(accept((int) (word >>> 32), offset)
-                && accept((int) word, offset + 4))) {
+            if (!(accept((int) word, offset)
+                && accept((int) (word >>> 32), offset + 4))) {
                 return false;
             }
         } else {
             // Slow path: assemble code units byte by byte
             for (int i = skip; i < length; i++) {
-                carry = (carry << 8) | ((int) (word >>> (56 - 8 * i)) & 0xFF);
+                carry |= ((int) (word >>> (8 * i)) & 0xFF) << (8 * carried);
                 if (++carried == 4) {
+                    int unit = carry;
+                    carry = 0;
                     carried = 0;
                     // The unit may have started in the previous word
-                    if (!accept(carry, offset + i - 3)) return false;
+                    if (!accept(unit, offset + i - 3)) return false;
                 }
             }
         }
@@ -76,14 +78,15 @@ public final class Utf32Probe implements CharsetProbe {
         if (offset + 8 >= totalSize && carried > 0) {
             // Incomplete code unit at the end of the stream
             long start = offset + length - carried;
+            carry = 0;
             carried = 0;
             return miss(start);
         }
         return true;
     }
 
-    /// Accepts one code unit as read in big-endian order.
-    /// @param offset byte offset of the code unit, or -1 if unknown
+    /// Accepts one code unit as read in little-endian order.
+    /// @param offset byte offset of the code unit
     private boolean accept(int raw, long offset) {
         if (!viable) return false;
         int cp = order(raw);
@@ -96,9 +99,6 @@ public final class Utf32Probe implements CharsetProbe {
         return true;
     }
 
-    /// Returns 1.0 for a BOM without misses. Otherwise, the score is the squared share of
-    /// plausible code points (not control, private use or unassigned), scaled by the amount
-    /// of evidence ({@code n / (n + 4)}). Recorded misses count as implausible units.
     @Override
     public double confidence() {
         if (!viable || units == 0) return 0.0;
@@ -124,7 +124,7 @@ public final class Utf32Probe implements CharsetProbe {
     }
 
     private int order(int raw) {
-        return bigEndian ? raw : Integer.reverseBytes(raw);
+        return bigEndian ? Integer.reverseBytes(raw) : raw;
     }
 
     private static boolean isPlausible(int cp) {

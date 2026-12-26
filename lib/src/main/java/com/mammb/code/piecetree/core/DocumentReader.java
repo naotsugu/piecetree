@@ -6,8 +6,6 @@ import com.mammb.code.piecetree.core.ChunkedLineIndex.ChunkIndex;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
@@ -46,25 +44,34 @@ public class DocumentReader {
             var countLf = MemorySegments.countLf(seg, fmt.charset(), estimator);
             var nextSt = MemorySegments.nextLfUntil(seg, fmt.charset(), ChunkedLineIndex.STRIDE, estimator);
 
-            long chunkTo = nextLf.apply(0, DEFAULT_CHUNK);
+            long chunkTo = nextLf.apply(chunkSize, seg.byteSize());
             if (chunkTo > -1) chunkTo += fmt.asciiUnit();
-
             ChunkIndex index = buildChunkIndex(0, chunkTo, fmt.asciiUnit(), nextSt, countLf);
 
-            Charset charset = (estimator != null)
-                ? estimator.charset()
-                : fmt.charset();
-            if (estimator != null && fmt.asciiUnit() != estimator.unit()) {
-                index = buildChunkIndex(0, chunkTo, fmt.asciiUnit(),
-                    MemorySegments.countLf(seg, charset),
-                    MemorySegments.nextLfUntil(seg, charset, ChunkedLineIndex.STRIDE));
+            Charset charset = (estimator != null) ? estimator.charset() : fmt.charset();
+            int unit = (estimator != null) ? estimator.unit() : fmt.asciiUnit();
+            if (estimator != null && fmt.asciiUnit() != unit) {
+                nextLf = MemorySegments.nextLf(seg, charset);
+                chunkTo = nextLf.apply(chunkSize, seg.byteSize());
+                if (chunkTo > -1) chunkTo += fmt.asciiUnit();
+                index = buildChunkIndex(0, chunkTo, unit,
+                    MemorySegments.nextLfUntil(seg, charset, ChunkedLineIndex.STRIDE),
+                    MemorySegments.countLf(seg, charset));
             }
 
             if (index.end() == seg.byteSize()) {
-                return new BasicDocument(arena, seg, charset, fmt.hasBom());
+                var lineIndex = new ChunkedLineIndex(
+                    MemorySegments.nextLf(seg, charset),
+                    seg.byteSize(), unit, new ChunkIndex[] {index}, true);
+                return new BasicDocument(arena, seg, lineIndex, charset, fmt.hasBom());
             } else {
+                // load async
+                var lineIndex = new ChunkedLineIndex(
+                    MemorySegments.nextLf(seg, charset),
+                    seg.byteSize(), unit, new ChunkIndex[] {index}, false);
+                var doc = new LoadingDocument(arena, seg, lineIndex, charset, fmt.hasBom());
                 // TODO async build
-                return new LoadingDocument(arena, seg, charset, fmt.hasBom());
+                return doc;
             }
 
         } catch (Throwable t) {
@@ -83,16 +90,15 @@ public class DocumentReader {
         }
     }
 
-    private static ChunkIndex buildChunkIndex(long from, long to, int unit,
-            MemorySegments.Scan nextSt, MemorySegments.Scan countLf) {
+    private static ChunkIndex buildChunkIndex(long from, long to, int unit, Scan nextSt, Scan countLf) {
 
-        long bound = from / unit / ChunkedLineIndex.STRIDE + 1;
+        long bound = (to - from) / unit / ChunkedLineIndex.STRIDE + 1;
         long[] cp = new long[(int) Math.min(bound, 1 << 16)];
 
         int cpCount = 0;
         long lines = 0;
-        long offset = 0;
-        while (true) {
+        long offset = from;
+        while (offset < to) {
             if (cpCount == cp.length) cp = Arrays.copyOf(cp, cp.length * 2);
             cp[cpCount++] = offset;
             offset = nextSt.apply(offset, to);
@@ -104,10 +110,9 @@ public class DocumentReader {
             lines += ChunkedLineIndex.STRIDE;
         }
 
-        return new ChunkIndex(0, bound, lines,
+        return new ChunkIndex(from, to, lines,
             cpCount == cp.length ? cp : Arrays.copyOf(cp, cpCount));
 
     }
-
 
 }

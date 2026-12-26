@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class Win31JProbeTest {
 
-
     private static final Charset WIN31J = Charset.forName("windows-31j");
 
     @Test
@@ -72,24 +71,38 @@ class Win31JProbeTest {
     void prefersUtf8ForAscii() {
         var utf8 = new Utf8Probe();
         var win = new Win31JProbe();
-
-        utf8.feed(0x4142434445464748L, 0, 16);
-        win.feed(0x4142434445464748L, 0, 16);
-
-        utf8.feed(0x494A4B4C4D4E4F0AL, 8, 16);
-        win.feed(0x494A4B4C4D4E4F0AL, 8, 16);
-
+        long[] words = {0x4142434445464748L, 0x494A4B4C4D4E4F0AL};
+        for (int i = 0; i < words.length; i++) {
+            utf8.feed(be(words[i]), i * 8L, 16);
+            win.feed(be(words[i]), i * 8L, 16);
+        }
         assertTrue(utf8.confidence() > win.confidence());
     }
 
-    // Feeds eight bytes at a time; the tail is left-aligned in the last word
+    @Test
+    void rejectsNegativeArguments() {
+        var probe = new Win31JProbe();
+        assertThrows(IllegalArgumentException.class, () -> probe.feed(0, -1, 8));
+        assertThrows(IllegalArgumentException.class, () -> probe.feed(0, 0, -1));
+    }
+
+    // Total size large enough that more bytes always follow
+    private static final long MORE = Long.MAX_VALUE;
+
+    // Writes the bytes of a big-endian literal in stream order: the first byte
+    // (the most significant one of the literal) becomes the least significant byte
+    private static long be(long literal) {
+        return Long.reverseBytes(literal);
+    }
+
+    // Feeds eight bytes at a time; the first byte of each word is the least significant one
     private static boolean feed(CharsetProbe probe, byte[] data) {
         boolean viable = true;
         long total = data.length;
         for (int i = 0; i < data.length; i += 8) {
             int rest = Math.min(8, data.length - i);
             long word = 0;
-            for (int k = 0; k < rest; k++) word |= (data[i + k] & 0xFFL) << (56 - 8 * k);
+            for (int k = 0; k < rest; k++) word |= (data[i + k] & 0xFFL) << (8 * k);
             viable = probe.feed(word, i, total);
         }
         return viable;

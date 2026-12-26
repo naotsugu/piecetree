@@ -6,7 +6,7 @@ import java.nio.charset.Charset;
 
 // TODO
 public class BasicDocument implements Document {
-    public BasicDocument(Arena arena, MemorySegment seg, Charset charset, boolean hasBom) {
+    public BasicDocument(Arena arena, MemorySegment seg, LineIndex lineIndex, Charset charset, boolean hasBom) {
     }
 
     @Override

@@ -34,31 +34,31 @@ class Utf16ProbeTest {
 
     @Test
     void handlesBom() {
-        assertFalse(new Utf16Probe(true).feed(0xFFFE_4100_4200_4300L, 0, 8));
+        assertFalse(new Utf16Probe(true).feed(be(0xFFFE_4100_4200_4300L), 0, MORE));
         var probe = new Utf16Probe(true);
-        assertTrue(probe.feed(0xFEFF_0041_0042_0043L, 0, 8));
+        assertTrue(probe.feed(be(0xFEFF_0041_0042_0043L), 0, MORE));
         assertEquals(1.0, probe.confidence());
     }
 
     @Test
     void joinsSurrogatePairSplitAcrossWords() {
         var probe = new Utf16Probe(true);
-        assertTrue(probe.feed(0x0041_0042_0043_D83DL, 0, 16));
-        assertTrue(probe.feed(0xDE00_0041_0042_0043L, 8, 16));
+        assertTrue(probe.feed(be(0x0041_0042_0043_D83DL), 0, MORE));
+        assertTrue(probe.feed(be(0xDE00_0041_0042_0043L), 8, 16));
     }
 
     @Test
     void recordsLoneSurrogates() {
         var probe = new Utf16Probe(true, 8);
-        assertTrue(probe.feed(0x0041_DC00_0042_D800L, 0, 16));
-        assertTrue(probe.feed(0x0043_0044_0045_D800L, 8, 16));
+        assertTrue(probe.feed(be(0x0041_DC00_0042_D800L), 0, MORE));
+        assertTrue(probe.feed(be(0x0043_0044_0045_D800L), 8, 16));
         assertEquals(List.of(2L, 6L, 14L), probe.missOffsets());
     }
 
     @Test
     void rejectsLoneSurrogateByDefault() {
         var probe = new Utf16Probe(true);
-        assertFalse(probe.feed(0x0041_DC00_0042_0043L, 0, 8));
+        assertFalse(probe.feed(be(0x0041_DC00_0042_0043L), 0, MORE));
         assertEquals(List.of(), probe.missOffsets());
     }
 
@@ -75,18 +75,34 @@ class Utf16ProbeTest {
     @Test
     void reportsOddByteAtEnd() {
         var probe = new Utf16Probe(true, 2);
-        assertTrue(probe.feed(0x0041_0000_0000_0000L, 0, 3));
+        assertTrue(probe.feed(be(0x0041_0000_0000_0000L), 0, 3));
         assertEquals(List.of(2L), probe.missOffsets());
     }
 
-    // Feeds eight bytes at a time; the tail is left-aligned in the last word
+    @Test
+    void rejectsNegativeArguments() {
+        var probe = new Utf16Probe(true);
+        assertThrows(IllegalArgumentException.class, () -> probe.feed(0, -1, 8));
+        assertThrows(IllegalArgumentException.class, () -> probe.feed(0, 0, -1));
+    }
+
+    // Total size large enough that more bytes always follow
+    private static final long MORE = Long.MAX_VALUE;
+
+    // Writes the bytes of a big-endian literal in stream order: the first byte
+    // (the most significant one of the literal) becomes the least significant byte
+    private static long be(long literal) {
+        return Long.reverseBytes(literal);
+    }
+
+    // Feeds eight bytes at a time; the first byte of each word is the least significant one
     private static boolean feed(CharsetProbe probe, byte[] data, long offset) {
         boolean viable = true;
         long total = offset + data.length;
         for (int i = 0; i < data.length; i += 8) {
             int rest = Math.min(8, data.length - i);
             long word = 0;
-            for (int k = 0; k < rest; k++) word |= (data[i + k] & 0xFFL) << (56 - 8 * k);
+            for (int k = 0; k < rest; k++) word |= (data[i + k] & 0xFFL) << (8 * k);
             viable = probe.feed(word, offset + i, total);
         }
         return viable;

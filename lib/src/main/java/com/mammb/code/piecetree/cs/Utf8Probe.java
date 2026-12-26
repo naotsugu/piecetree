@@ -2,7 +2,6 @@ package com.mammb.code.piecetree.cs;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /// UTF-8 probe (RFC 3629; CESU-8 is not supported).
 public final class Utf8Probe implements CharsetProbe {
@@ -41,10 +40,11 @@ public final class Utf8Probe implements CharsetProbe {
         }
         if (!viable) return false;
         int length = Math.clamp(totalSize - offset, 0, 8);
+        boolean last = offset + 8 >= totalSize;
         // A pending sequence cannot continue into an unrelated chunk
-        if (offset >= 0 && lastOffset >= 0 && offset != lastOffset + 8) need = 0;
+        if (lastOffset >= 0 && offset != lastOffset + 8) need = 0;
         lastOffset = offset;
-        if (offset == 0 && length >= 3 && (word >>> 40) == 0xEFBBBFL) bom = true;
+        if (offset == 0 && length >= 3 && (word & 0xFFFFFFL) == 0xBFBBEFL) bom = true;
 
         // Fast path: eight printable ASCII bytes
         if (length == 8 && need == 0 && (word & 0x8080808080808080L) == 0
@@ -53,8 +53,8 @@ public final class Utf8Probe implements CharsetProbe {
             return true;
         }
         for (int i = 0; i < length; i++) {
-            int b = (int) (word >>> (56 - 8 * i)) & 0xFF;
-            if (!accept(b, offset < 0 ? -1 : offset + i)) return false;
+            int b = (int) (word >>> (8 * i)) & 0xFF;
+            if (!accept(b, offset + i)) return false;
         }
         if (offset + 8 >= totalSize && need > 0) {
             // Truncated sequence at the end of the stream
@@ -95,11 +95,6 @@ public final class Utf8Probe implements CharsetProbe {
         return true;
     }
 
-    /// Returns 1.0 for a BOM without misses. Otherwise, the score is the product of:
-    ///
-    /// - evidence: 0.5 for ASCII only, approaching 1.0 as valid multibyte sequences accumulate
-    /// - validity: the share of multibyte sequences among sequences plus recorded misses
-    /// - text: the squared share of non-control characters
     @Override
     public double confidence() {
         int missCount = misses == null ? 0 : misses.size();
@@ -107,7 +102,7 @@ public final class Utf8Probe implements CharsetProbe {
         if (!viable || total == 0) return 0.0;
         if (bom && missCount == 0) return 1.0;
         double text = (double) (chars - controls) / total;
-        // Pure ASCII is ambiguous; each valid multi-byte sequence is strong evidence
+        // Pure ASCII is ambiguous; each valid multibyte sequence is strong evidence
         double evidence = 0.5 + 0.5 * (1 - Math.pow(0.5, multiByte));
         double validity = missCount == 0 ? 1.0 : (double) multiByte / (multiByte + missCount);
         return evidence * validity * text * text;

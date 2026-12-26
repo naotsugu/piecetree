@@ -108,7 +108,7 @@ public final class Win31JProbe implements CharsetProbe {
             return true;
         }
         for (int i = 0; i < length; i++) {
-            int b = (int) (word >>> (56 - 8 * i)) & 0xFF;
+            int b = (int) (word >>> (8 * i)) & 0xFF;
             if (!accept(b, offset + i)) return false;
         }
         if (offset + 8 >= totalSize && lead != 0) {
@@ -152,17 +152,6 @@ public final class Win31JProbe implements CharsetProbe {
         return true;
     }
 
-    /// Returns the product of the following (there is no BOM):
-    ///
-    /// - ASCII only: a fixed 0.4, slightly below UTF-8.
-    /// - Otherwise {@code evidence * quality * balance}:
-    ///   - evidence approaches 1.0 as non-ASCII characters accumulate
-    ///   - quality is the share of hiragana and JIS level 1 kanji (weight 1.0), with symbols,
-    ///     full-width alphanumerics and katakana weighing 0.7, other characters 0.2 and rare
-    ///     characters (level 2 and beyond) 0. Recorded misses count in the denominator.
-    ///   - balance is 0.5 without hiragana, rising to 1.0 when hiragana makes up 20% or more
-    ///     of the non-ASCII characters
-    /// - times the squared share of non-control characters.
     @Override
     public double confidence() {
         int missCount = misses == null ? 0 : misses.size();

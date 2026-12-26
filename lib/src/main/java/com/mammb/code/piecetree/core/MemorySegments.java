@@ -41,10 +41,6 @@ public abstract class MemorySegments {
 
     // -- scan ----------------------------------------------------------------
 
-    public interface Scan {
-        long apply(long from, long to);
-    }
-
     public static Scan nextLf(MemorySegment seg, Charset cs) {
         if (cs == null) return (from, to) -> nextLfByte(seg, from, to);
         return switch (cs.name().toUpperCase(Locale.ROOT)) {

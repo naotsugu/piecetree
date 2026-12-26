@@ -6,8 +6,10 @@ public interface CharsetProbe {
 
     /// Advances the state machine with up to eight bytes.
     ///
-    /// @param word the bytes read in big-endian order; if fewer than eight bytes remain,
-    ///             they must be placed in the most significant bytes
+    /// @param word the bytes read in little-endian order, so that the first byte of the
+    ///             stream is the least significant byte of the word; if fewer than eight
+    ///             bytes remain, they are in the least significant bytes and the rest
+    ///             is ignored
     /// @param offset byte offset of the first byte in the stream
     /// @param totalSize total number of bytes in the stream
     /// @return {@code true} if this charset remains viable

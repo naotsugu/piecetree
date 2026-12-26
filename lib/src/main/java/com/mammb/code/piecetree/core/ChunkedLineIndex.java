@@ -1,7 +1,5 @@
 package com.mammb.code.piecetree.core;
 
-import java.lang.foreign.MemorySegment;
-
 /**
  * Sparse line index over the immutable original file.
  *
@@ -35,37 +33,35 @@ public class ChunkedLineIndex implements LineIndex {
     /// `cp[k] = offset` of the (k * STRIDE)-th line that starts inside this chunk.
     public record ChunkIndex(long start, long end, long lineCount, long[] cp) { }
 
-    private final MemorySegment seg;
-    private final LineBreaks lb;
+    private final Scan nextLf;
+    private final long totalSize;
+    private final int unit;
     private final ChunkIndex[] chunks;
     private final long[] firstLine;          // firstLine[i] = global number of chunk i's first line
     private final boolean complete;
     private final boolean trailingEmptyLine; // file is empty or ends with LF => one more (empty) line
 
     /// Creates a sparse line index over the given memory segment.
-    /// @param seg the immutable memory segment backing the file
-    /// @param lb the line-break detector for the target encoding
     /// @param chunks the ordered, non-overlapping chunk indices covering whole lines
     /// @param complete {@code true} if the entire file has been indexed; {@code false} for a partial prefix
-    public ChunkedLineIndex(MemorySegment seg, LineBreaks lb, ChunkIndex[] chunks, boolean complete) {
-        this.seg = seg;
-        this.lb = lb;
+    public ChunkedLineIndex(Scan nextLf, long totalSize, int unit, ChunkIndex[] chunks, boolean complete) {
+        this.nextLf = nextLf;
+        this.totalSize = totalSize;
+        this.unit = unit;
         this.chunks = chunks;
         this.complete = complete;
         this.firstLine = new long[chunks.length + 1];
         for (int i = 0; i < chunks.length; i++) {
             firstLine[i + 1] = firstLine[i] + chunks[i].lineCount();
         }
-        long size = seg.byteSize();
-        int u = lb.unit();
         this.trailingEmptyLine = complete &&
-            (size == 0 || (size % u == 0 && lb.next(seg, size - u, size) >= 0));
+            (totalSize == 0 || (totalSize % unit == 0 && nextLf.apply(totalSize - unit, totalSize) >= 0));
 
         assert chunks.length == 0 || chunks[0].start() == 0;
         for (int i = 1; i < chunks.length; i++) {
             assert chunks[i - 1].end() == chunks[i].start();
         }
-        assert !complete || (chunks.length > 0 && chunks[chunks.length - 1].end() == seg.byteSize());
+        assert !complete || (chunks.length > 0 && chunks[chunks.length - 1].end() == totalSize);
     }
 
     /// Total number of lines.
@@ -95,7 +91,7 @@ public class ChunkedLineIndex implements LineIndex {
         if (line == 0) return 0;
         int n = chunks.length;
         if (line >= firstLine[n]) {
-            return (trailingEmptyLine && line == firstLine[n]) ? seg.byteSize() : -1;
+            return (trailingEmptyLine && line == firstLine[n]) ? totalSize : -1;
         }
         int c = lastAtMost(firstLine, n, line);
         ChunkIndex ch = chunks[c];
@@ -151,8 +147,8 @@ public class ChunkedLineIndex implements LineIndex {
     }
 
     private long nextLineStart(long off, long limit) {
-        long q = lb.next(seg, off, limit);
-        return (q < 0) ? limit : q + lb.unit();
+        long q = nextLf.apply(off, limit);
+        return (q < 0) ? limit : q + unit;
     }
 
     /// Largest c in `[0, n)` with `a[c]` <= key (a is non-decreasing, key < `a[n]`).
