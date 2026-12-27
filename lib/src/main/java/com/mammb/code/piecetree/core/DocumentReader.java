@@ -33,41 +33,40 @@ public class DocumentReader {
         Arena arena = Arena.ofShared();
         try {
             MemorySegment seg = map(path, arena);
+            long segSize = seg.byteSize();
+            long cnkSize = Math.min(chunkSize, segSize);
+
             TextFormat fmt = TextSniffer.sniff(seg)
                 .orElse(TextFormat.undef());
-
             CharsetEstimateFeeder estimator = (fmt.charset() == null)
                 ? new CharsetEstimateFeeder()
                 : null;
+            var nextLfClose = MemorySegments.nextLfClose(seg, fmt.charset());
 
-            var nextLf = MemorySegments.nextLf(seg, fmt.charset());
-            var countLf = MemorySegments.countLf(seg, fmt.charset(), estimator);
-            var nextSt = MemorySegments.nextLfUntil(seg, fmt.charset(), ChunkedLineIndex.STRIDE, estimator);
-
-            long chunkTo = nextLf.apply(chunkSize, seg.byteSize());
-            if (chunkTo > -1) chunkTo += fmt.asciiUnit();
-            ChunkIndex index = buildChunkIndex(0, chunkTo, fmt.asciiUnit(), nextSt, countLf);
+            long chunkTo = nextLfClose.apply(cnkSize, segSize);
+            ChunkIndex index = buildChunkIndex(0, chunkTo, fmt.asciiUnit(),
+                MemorySegments.nextLfUntilClose(seg, fmt.charset(), ChunkedLineIndex.STRIDE, estimator),
+                MemorySegments.countLines(seg, fmt.charset()));
 
             Charset charset = (estimator != null) ? estimator.charset() : fmt.charset();
             int unit = (estimator != null) ? estimator.unit() : fmt.asciiUnit();
             if (estimator != null && fmt.asciiUnit() != unit) {
-                nextLf = MemorySegments.nextLf(seg, charset);
-                chunkTo = nextLf.apply(chunkSize, seg.byteSize());
-                if (chunkTo > -1) chunkTo += fmt.asciiUnit();
+                nextLfClose = MemorySegments.nextLfClose(seg, charset);
+                chunkTo = nextLfClose.apply(cnkSize, segSize);
                 index = buildChunkIndex(0, chunkTo, unit,
-                    MemorySegments.nextLfUntil(seg, charset, ChunkedLineIndex.STRIDE),
-                    MemorySegments.countLf(seg, charset));
+                    MemorySegments.nextLfUntilClose(seg, charset, ChunkedLineIndex.STRIDE),
+                    MemorySegments.countLines(seg, charset));
             }
 
-            if (index.end() == seg.byteSize()) {
+            if (index.end() == segSize) {
                 var lineIndex = new ChunkedLineIndex(
-                    MemorySegments.nextLf(seg, charset),
-                    seg.byteSize(), unit, new ChunkIndex[] {index}, true);
+                    MemorySegments.nextLfClose(seg, charset),
+                    segSize, unit, new ChunkIndex[] {index}, true);
                 return new BasicDocument(arena, seg, lineIndex, charset, fmt.hasBom());
             } else {
                 // load async
                 var lineIndex = new ChunkedLineIndex(
-                    MemorySegments.nextLf(seg, charset),
+                    MemorySegments.nextLfClose(seg, charset),
                     seg.byteSize(), unit, new ChunkIndex[] {index}, false);
                 var doc = new LoadingDocument(arena, seg, lineIndex, charset, fmt.hasBom());
                 // TODO async build
@@ -90,7 +89,7 @@ public class DocumentReader {
         }
     }
 
-    private static ChunkIndex buildChunkIndex(long from, long to, int unit, Scan nextSt, Scan countLf) {
+    private static ChunkIndex buildChunkIndex(long from, long to, int unit, Scan nextStride, Scan countLines) {
 
         long bound = (to - from) / unit / ChunkedLineIndex.STRIDE + 1;
         long[] cp = new long[(int) Math.min(bound, 1 << 16)];
@@ -103,17 +102,17 @@ public class DocumentReader {
                 cp = Arrays.copyOf(cp, cp.length * 2);
             }
             cp[cpCount++] = offset;
-            offset = nextSt.apply(offset, to);
-            if (offset < 0) {
-                lines += countLf.apply(cp[Math.max(0, cpCount - 2)], to);
+            long next = nextStride.apply(offset, to);
+            if (next >= to) {
+                lines += countLines.apply(offset, to);
                 break;
             }
-            offset += unit;
+            offset = next;
             lines += ChunkedLineIndex.STRIDE;
         }
 
         return new ChunkIndex(from, to, lines,
-            cpCount == cp.length ? cp : Arrays.copyOf(cp, cpCount));
+            (cpCount == cp.length) ? cp : Arrays.copyOf(cp, cpCount));
 
     }
 

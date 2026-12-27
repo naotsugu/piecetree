@@ -33,9 +33,8 @@ public class ChunkedLineIndex implements LineIndex {
     /// `cp[k] = offset` of the (k * STRIDE)-th line that starts inside this chunk.
     public record ChunkIndex(long start, long end, long lineCount, long[] cp) { }
 
-    private final Scan nextLf;
+    private final Scan nextLfClose;
     private final long totalSize;
-    private final int unit;
     private final ChunkIndex[] chunks;
     private final long[] firstLine;          // firstLine[i] = global number of chunk i's first line
     private final boolean complete;
@@ -44,10 +43,9 @@ public class ChunkedLineIndex implements LineIndex {
     /// Creates a sparse line index over the given memory segment.
     /// @param chunks the ordered, non-overlapping chunk indices covering whole lines
     /// @param complete {@code true} if the entire file has been indexed; {@code false} for a partial prefix
-    public ChunkedLineIndex(Scan nextLf, long totalSize, int unit, ChunkIndex[] chunks, boolean complete) {
-        this.nextLf = nextLf;
+    public ChunkedLineIndex(Scan nextLfClose, long totalSize, int unit, ChunkIndex[] chunks, boolean complete) {
+        this.nextLfClose = nextLfClose;
         this.totalSize = totalSize;
-        this.unit = unit;
         this.chunks = chunks;
         this.complete = complete;
         this.firstLine = new long[chunks.length + 1];
@@ -55,7 +53,7 @@ public class ChunkedLineIndex implements LineIndex {
             firstLine[i + 1] = firstLine[i] + chunks[i].lineCount();
         }
         this.trailingEmptyLine = complete &&
-            (totalSize == 0 || (totalSize % unit == 0 && nextLf.apply(totalSize - unit, totalSize) >= 0));
+            (totalSize == 0 || (totalSize % unit == 0 && nextLfClose.apply(totalSize - unit, totalSize) >= 0));
 
         assert chunks.length == 0 || chunks[0].start() == 0;
         for (int i = 1; i < chunks.length; i++) {
@@ -147,8 +145,7 @@ public class ChunkedLineIndex implements LineIndex {
     }
 
     private long nextLineStart(long off, long limit) {
-        long q = nextLf.apply(off, limit);
-        return (q < 0) ? limit : q + unit;
+        return nextLfClose.apply(off, limit);
     }
 
     /// Largest c in `[0, n)` with `a[c]` <= key (a is non-decreasing, key < `a[n]`).
