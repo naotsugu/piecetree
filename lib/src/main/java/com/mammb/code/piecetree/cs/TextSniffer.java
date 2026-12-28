@@ -22,8 +22,8 @@ public final class TextSniffer {
         ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
     private static final ValueLayout.OfInt JAVA_INT_LE_UNALIGNED =
         ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-    private static final ValueLayout.OfLong JAVA_LONG_BE_UNALIGNED =
-        ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);// TODO LE
+    private static final ValueLayout.OfLong JAVA_LONG_LE_UNALIGNED =
+        ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
     private static final Charset GB18030 =
         Charset.isSupported("GB18030") ? Charset.forName("GB18030") : null;
@@ -190,13 +190,13 @@ public final class TextSniffer {
         // Process 8 bytes at a time using carry/borrow-free SWAR zero-byte detection
         int limit8 = len & ~7;
         for (; i < limit8; i += 8) {
-            long word = seg.get(JAVA_LONG_BE_UNALIGNED, i);
+            long word = seg.get(JAVA_LONG_LE_UNALIGNED, i);
             long zeroFlags = ~(((word & 0x7F7F7F7F7F7F7F7FL) + 0x7F7F7F7F7F7F7F7FL) | word)
                 & 0x8080808080808080L;
             if (zeroFlags != 0) {
-                // Big-endian read: even byte offsets map to 0x8000..., odd to 0x0080...
-                even += Long.bitCount(zeroFlags & 0x8000800080008000L);
-                odd  += Long.bitCount(zeroFlags & 0x0080008000800080L);
+                // Little-endian read: even byte offsets map to 0x0080..., odd to 0x8000...
+                even += Long.bitCount(zeroFlags & 0x0080008000800080L);
+                odd  += Long.bitCount(zeroFlags & 0x8000800080008000L);
                 if (even >= maxMinor && odd >= maxMinor) {
                     return Optional.empty();
                 }

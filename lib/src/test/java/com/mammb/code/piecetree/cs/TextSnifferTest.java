@@ -1,7 +1,6 @@
 package com.mammb.code.piecetree.cs;
 
 import org.junit.jupiter.api.Test;
-
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
