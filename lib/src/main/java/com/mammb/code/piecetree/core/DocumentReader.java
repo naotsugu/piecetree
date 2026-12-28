@@ -41,9 +41,10 @@ public class DocumentReader {
             CharsetEstimateFeeder estimator = (fmt.charset() == null)
                 ? new CharsetEstimateFeeder()
                 : null;
-            var nextLfClose = MemorySegments.nextLfClose(seg, fmt.charset());
 
-            long chunkTo = nextLfClose.apply(cnkSize, segSize);
+            long chunkTo = MemorySegments.nextLfClose(seg, fmt.charset()).apply(cnkSize, segSize);
+            if (chunkTo < 0) chunkTo = segSize;
+
             ChunkIndex index = buildChunkIndex(0, chunkTo, fmt.asciiUnit(),
                 MemorySegments.nextLfUntilClose(seg, fmt.charset(), ChunkedLineIndex.STRIDE, estimator),
                 MemorySegments.countLines(seg, fmt.charset()));
@@ -51,8 +52,8 @@ public class DocumentReader {
             Charset charset = (estimator != null) ? estimator.charset() : fmt.charset();
             int unit = (estimator != null) ? estimator.unit() : fmt.asciiUnit();
             if (estimator != null && fmt.asciiUnit() != unit) {
-                nextLfClose = MemorySegments.nextLfClose(seg, charset);
-                chunkTo = nextLfClose.apply(cnkSize, segSize);
+                chunkTo = MemorySegments.nextLfClose(seg, charset).apply(cnkSize, segSize);
+                if (chunkTo < 0) chunkTo = segSize;
                 index = buildChunkIndex(0, chunkTo, unit,
                     MemorySegments.nextLfUntilClose(seg, charset, ChunkedLineIndex.STRIDE),
                     MemorySegments.countLines(seg, charset));

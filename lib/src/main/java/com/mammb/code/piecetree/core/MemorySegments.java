@@ -46,7 +46,7 @@ public abstract class MemorySegments {
         final var scan = nextLf(seg, cs);
         return (from, to) -> {
             long offset = scan.apply(from, to);
-            return (offset < 0) ? to : offset + unit;
+            return (offset >= 0) ? offset + unit : offset;
         };
     }
 
