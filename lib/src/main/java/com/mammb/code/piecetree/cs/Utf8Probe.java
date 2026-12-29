@@ -34,13 +34,11 @@ public final class Utf8Probe implements CharsetProbe {
     }
 
     @Override
-    public boolean feed(long word, long offset, long totalSize) {
+    public boolean feed(long word, int length, long offset, long totalSize) {
         if (offset < 0 || totalSize < 0) {
             throw new IllegalArgumentException("offset: " + offset + ", totalSize: " + totalSize);
         }
         if (!viable) return false;
-        int length = Math.clamp(totalSize - offset, 0, 8);
-        boolean last = offset + 8 >= totalSize;
         // A pending sequence cannot continue into an unrelated chunk
         if (lastOffset >= 0 && offset != lastOffset + 8) need = 0;
         lastOffset = offset;
@@ -56,7 +54,7 @@ public final class Utf8Probe implements CharsetProbe {
             int b = (int) (word >>> (8 * i)) & 0xFF;
             if (!accept(b, offset + i)) return false;
         }
-        if (offset + 8 >= totalSize && need > 0) {
+        if (offset + length >= totalSize && need > 0) {
             // Truncated sequence at the end of the stream
             need = 0;
             return miss(leadOffset);

@@ -35,7 +35,7 @@ public final class Utf16Probe implements CharsetProbe {
     }
 
     @Override
-    public boolean feed(long word, long offset, long totalSize) {
+    public boolean feed(long word, int length, long offset, long totalSize) {
         if (offset < 0 || totalSize < 0) {
             throw new IllegalArgumentException("offset: " + offset + ", totalSize: " + totalSize);
         }
@@ -47,7 +47,6 @@ public final class Utf16Probe implements CharsetProbe {
             high = 0;
         }
         lastOffset = offset;
-        int length = Math.clamp(totalSize - offset, 0, 8);
 
         if (offset == 0 && length >= 2) {
             int first = order((int) word & 0xFFFF);

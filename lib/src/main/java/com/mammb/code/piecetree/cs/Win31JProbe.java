@@ -91,14 +91,13 @@ public final class Win31JProbe implements CharsetProbe {
     }
 
     @Override
-    public boolean feed(long word, long offset, long totalSize) {
+    public boolean feed(long word, int length, long offset, long totalSize) {
         if (offset < 0 || totalSize < 0) {
             throw new IllegalArgumentException("offset: " + offset + ", totalSize: " + totalSize);
         }
         if (!viable) return false;
         if (lastOffset >= 0 && offset != lastOffset + 8) lead = 0;
         lastOffset = offset;
-        int length = Math.clamp(totalSize - offset, 0, 8);
 
         // Fast path: eight printable ASCII bytes
         if (length == 8 && lead == 0 && (word & 0x8080808080808080L) == 0

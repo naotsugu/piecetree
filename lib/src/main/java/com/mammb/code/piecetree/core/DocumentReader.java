@@ -78,7 +78,7 @@ public class DocumentReader {
     private static ChunkIndex buildChunkIndex(
             long from, int chunkIndex, long chunkSize, SegmentScan scan, Feeder feeder) {
 
-        long to = scan.nextEol(from + chunkIndex * chunkSize);
+        long to = scan.nextEol(from + (chunkIndex + 1) * chunkSize);
         if (to < 0) to = scan.segmentSize();
 
         long bound = (to - from) / scan.unit() / ChunkedLineIndex.STRIDE + 1;
@@ -93,7 +93,7 @@ public class DocumentReader {
             }
             cp[cpCount++] = offset;
             long next = scan.nextEol(offset, to, ChunkedLineIndex.STRIDE, feeder);
-            if (next >= to) {
+            if (next < 0 || next >= to) {
                 lines += scan.countLines(offset, to);
                 break;
             }

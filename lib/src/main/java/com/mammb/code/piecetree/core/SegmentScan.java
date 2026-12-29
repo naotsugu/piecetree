@@ -10,23 +10,28 @@ import java.util.Objects;
 public interface SegmentScan {
 
     long nextEol(long from, long to, int n, Feeder feeder);
+
     default long nextEol(long from, long to) {
         return nextEol(from, to, 1, null);
     }
+
     default long nextEol(long from) {
         return nextEol(from, segmentSize(), 1, null);
     }
+
     default boolean hasTrailingEmpty() {
         return segmentSize() == 0 || segmentSize() % unit() == 0 && nextEol(segmentSize() - unit()) >= 0;
     }
+
     long countLines(long from, long to);
+
     long segmentSize();
+
     long unit();
 
     static SegmentScan of(MemorySegment seg, Charset cs) {
-        if (cs == null)
-            return new SegmentScanImpl(seg, 1, 0x0A0A0A0A0A0A0A0AL, 0x7F7F7F7F7F7F7F7FL);
-        return switch (cs.name().toUpperCase(Locale.ROOT)) {
+        String name = (cs == null) ? "" : cs.name().toUpperCase(Locale.ROOT);
+        return switch (name) {
             case "UTF-16", "UTF-16BE"
                 -> new SegmentScanImpl(seg, 2, 0x0A000A000A000A00L, 0x7FFF7FFF7FFF7FFFL);
             case "UTF-16LE", "X-UTF-16LE-BOM"
@@ -64,6 +69,7 @@ public interface SegmentScan {
 
         @Override
         public long countLines(long from, long to) {
+            if (from >= to) return 0;
             long n = count(from, to);
             long d = to - from;
             return (d % unit == 0 && count(to - unit, to) > 0) ? n : n + 1;
@@ -112,7 +118,7 @@ public interface SegmentScan {
                     }
                     // Byte index of that bit, rounded down to the lane start.
                     long ret = i + ((Long.numberOfTrailingZeros(t) >>> 3) & -unit);
-                    if (feeder != null) feeder.feed(word, i, ret + unit);
+                    if (feeder != null) feeder.feed(word, Math.clamp(ret + unit - i, 0, 8), i, seg.byteSize());
                     return ret;
                 } else {
                     if (feeder != null) feeder.feed(word, i, seg.byteSize());

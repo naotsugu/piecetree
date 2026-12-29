@@ -6,7 +6,7 @@ import java.util.Locale;
 public interface CharsetEstimateFeeder extends Feeder {
 
     @Override
-    void feed(long word, long offset, long total);
+    void feed(long word, int length, long offset, long total);
 
     Charset charset();
 
@@ -14,31 +14,35 @@ public interface CharsetEstimateFeeder extends Feeder {
 
 
     static CharsetEstimateFeeder of(Charset charset) {
-        if (charset != null) {
-            record Definite(Charset charset, int unit) implements CharsetEstimateFeeder {
-                @Override public void feed(long word, long offset, long total) { }
-            }
-            return new Definite(charset, unit(charset));
-        } else {
-            return new CharsetEstimateFeederImpl();
+        return (charset != null)
+            ? definite(charset)
+            : new CharsetEstimateFeederImpl();
+    }
+
+    private static CharsetEstimateFeeder definite(Charset charset) {
+        record Definite(Charset charset, int unit) implements CharsetEstimateFeeder {
+            @Override public void feed(long word, int length, long offset, long total) { }
         }
+        return new Definite(charset, unit(charset));
     }
 
     class CharsetEstimateFeederImpl implements CharsetEstimateFeeder {
 
         @Override
-        public void feed(long word, long offset, long total) {
-
+        public void feed(long word, int length, long offset, long total) {
+            // TODO
         }
 
         @Override
         public Charset charset() {
+            // TODO
             return null;
         }
 
         @Override
         public int unit() {
-            return 0;
+            // TODO
+            return 1;
         }
     }
 

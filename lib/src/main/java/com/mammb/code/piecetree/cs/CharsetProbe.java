@@ -13,7 +13,11 @@ public interface CharsetProbe {
     /// @param offset byte offset of the first byte in the stream
     /// @param totalSize total number of bytes in the stream
     /// @return {@code true} if this charset remains viable
-    boolean feed(long word, long offset, long totalSize);
+    boolean feed(long word, int length, long offset, long totalSize);
+
+    default boolean feed(long word, long offset, long totalSize) {
+        return feed(word, 8, offset, totalSize);
+    }
 
     /// Returns how plausible it is that the bytes fed so far are encoded in this charset.
     ///

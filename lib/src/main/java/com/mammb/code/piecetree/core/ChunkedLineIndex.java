@@ -140,7 +140,7 @@ public class ChunkedLineIndex implements LineIndex {
         long p = cp[a];
         while (true) { // at most STRIDE steps
             long nx = findNextLine.apply(p, ch.end());
-            if (nx > offset || nx >= ch.end()) return line;
+            if (nx < 0 || nx > offset || nx >= ch.end()) return line;
             p = nx;
             line++;
         }
