@@ -1,35 +1,48 @@
 package com.mammb.code.piecetree.core;
 
-import com.mammb.code.piecetree.cs.CharsetEstimator;
 import java.nio.charset.Charset;
 import java.util.Locale;
 
-public class CharsetEstimateFeeder implements Feeder {
-
-    private final CharsetEstimator estimator;
-
-    public CharsetEstimateFeeder(CharsetEstimator estimator) {
-        this.estimator = estimator;
-    }
-
-    public CharsetEstimateFeeder() {
-        this(null);
-    }
+public interface CharsetEstimateFeeder extends Feeder {
 
     @Override
-    public void feed(long word, long offset, long total) {
+    void feed(long word, long offset, long total);
 
+    Charset charset();
+
+    int unit();
+
+
+    static CharsetEstimateFeeder of(Charset charset) {
+        if (charset != null) {
+            record Definite(Charset charset, int unit) implements CharsetEstimateFeeder {
+                @Override public void feed(long word, long offset, long total) { }
+            }
+            return new Definite(charset, unit(charset));
+        } else {
+            return new CharsetEstimateFeederImpl();
+        }
     }
 
-    public Charset charset() {
-        return null;
+    class CharsetEstimateFeederImpl implements CharsetEstimateFeeder {
+
+        @Override
+        public void feed(long word, long offset, long total) {
+
+        }
+
+        @Override
+        public Charset charset() {
+            return null;
+        }
+
+        @Override
+        public int unit() {
+            return 0;
+        }
     }
 
-    public int unit() {
-        return unit(charset());
-    }
-
-    private static int unit(Charset cs) {
+    static int unit(Charset cs) {
         if (cs == null) return 1;
         return switch (cs.name().toUpperCase(Locale.ROOT)) {
             case "UTF-16", "UTF-16BE", "UTF-16LE", "X-UTF-16LE-BOM" -> 2;
@@ -37,4 +50,5 @@ public class CharsetEstimateFeeder implements Feeder {
             default -> 1;
         };
     }
+
 }

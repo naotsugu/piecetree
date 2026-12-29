@@ -33,27 +33,29 @@ public class ChunkedLineIndex implements LineIndex {
     /// `cp[k] = offset` of the (k * STRIDE)-th line that starts inside this chunk.
     public record ChunkIndex(long start, long end, long lineCount, long[] cp) { }
 
-    private final Scan nextLfClose;
+    public interface FindNextLine { long apply(long off, long limit); }
+
+    private final FindNextLine findNextLine;
     private final long totalSize;
     private final ChunkIndex[] chunks;
-    private final long[] firstLine;          // firstLine[i] = global number of chunk i's first line
+    private final long[] firstLine;       // firstLine[i] = global number of chunk i's first line
     private final boolean complete;
-    private final boolean trailingEmptyLine; // file is empty or ends with LF => one more (empty) line
+    private final boolean trailingEmpty;  // file is empty or ends with LF => one more (empty) line
 
     /// Creates a sparse line index over the given memory segment.
     /// @param chunks the ordered, non-overlapping chunk indices covering whole lines
     /// @param complete {@code true} if the entire file has been indexed; {@code false} for a partial prefix
-    public ChunkedLineIndex(Scan nextLfClose, long totalSize, int unit, ChunkIndex[] chunks, boolean complete) {
-        this.nextLfClose = nextLfClose;
+    public ChunkedLineIndex(long totalSize, ChunkIndex[] chunks, boolean complete, boolean trailingEmpty, FindNextLine findNextLine) {
         this.totalSize = totalSize;
         this.chunks = chunks;
         this.complete = complete;
+        this.trailingEmpty = complete && trailingEmpty;
+        this.findNextLine = findNextLine;
+
         this.firstLine = new long[chunks.length + 1];
         for (int i = 0; i < chunks.length; i++) {
             firstLine[i + 1] = firstLine[i] + chunks[i].lineCount();
         }
-        this.trailingEmptyLine = complete &&
-            (totalSize == 0 || (totalSize % unit == 0 && nextLfClose.apply(totalSize - unit, totalSize) >= 0));
 
         assert chunks.length == 0 || chunks[0].start() == 0;
         for (int i = 1; i < chunks.length; i++) {
@@ -65,7 +67,7 @@ public class ChunkedLineIndex implements LineIndex {
     /// Total number of lines.
     @Override
     public long lineCount() {
-        return knownLines() + (trailingEmptyLine ? 1 : 0);
+        return knownLines() + (trailingEmpty ? 1 : 0);
     }
 
     /**
@@ -89,14 +91,14 @@ public class ChunkedLineIndex implements LineIndex {
         if (line == 0) return 0;
         int n = chunks.length;
         if (line >= firstLine[n]) {
-            return (trailingEmptyLine && line == firstLine[n]) ? totalSize : -1;
+            return (trailingEmpty && line == firstLine[n]) ? totalSize : -1;
         }
         int c = lastAtMost(firstLine, n, line);
         ChunkIndex ch = chunks[c];
         long local = line - firstLine[c];
         long off = ch.cp()[(int) (local / STRIDE)];
         for (long k = local % STRIDE; k > 0; k--) {
-            off = nextLineStart(off, ch.end());
+            off = findNextLine.apply(off, ch.end());
         }
         return off;
     }
@@ -137,15 +139,11 @@ public class ChunkedLineIndex implements LineIndex {
         long line = firstLine[lo] + (long) a * STRIDE;
         long p = cp[a];
         while (true) { // at most STRIDE steps
-            long nx = nextLineStart(p, ch.end());
+            long nx = findNextLine.apply(p, ch.end());
             if (nx > offset || nx >= ch.end()) return line;
             p = nx;
             line++;
         }
-    }
-
-    private long nextLineStart(long off, long limit) {
-        return nextLfClose.apply(off, limit);
     }
 
     /// Largest c in `[0, n)` with `a[c]` <= key (a is non-decreasing, key < `a[n]`).
