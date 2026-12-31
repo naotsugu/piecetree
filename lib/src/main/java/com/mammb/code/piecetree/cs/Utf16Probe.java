@@ -1,4 +1,6 @@
 package com.mammb.code.piecetree.cs;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -124,6 +126,11 @@ public final class Utf16Probe implements CharsetProbe {
     @Override
     public List<Long> missOffsets() {
         return misses == null ? List.of() : List.copyOf(misses);
+    }
+
+    @Override
+    public Charset charset() {
+        return bigEndian ? StandardCharsets.UTF_16BE : StandardCharsets.UTF_16LE;
     }
 
     private void add(int cp) {

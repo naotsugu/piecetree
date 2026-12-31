@@ -1,44 +1,43 @@
 package com.mammb.code.piecetree.cs;
 
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 public class CharsetEstimator {
 
-    /// Result of charset detection.
-    /// @param charset the detected charset
-    /// @param confidence the confidence score in the range {@code 0.0..1.0}
-    /// @param asciiUnit the minimum code-unit size in bytes (1, 2, or 4)
-    public record CharsetGuess(Charset charset, double confidence, int asciiUnit) { }
-
-    public enum EstimateState {
-        /// Multiple candidates remain
-        CONTINUE,
-        /// Resolved minimum code-unit size (Multiple candidates remain yet)
-        RESOLVED_ASCII_UNIT,
-        /// Estimated
-        DONE,
-    }
-
     private final List<CharsetProbe> candidates;
     private final Charset fallbackCharset;
-    private final long maxDetectionBytes;
+    private final List<CharsetProbe> temp = new ArrayList<>();
 
-    public CharsetEstimator(List<CharsetProbe> candidates, Charset fallbackCharset, long maxDetectionBytes) {
-        this.candidates = candidates;
+    public CharsetEstimator(List<CharsetProbe> candidates, Charset fallbackCharset) {
+        this.candidates = candidates.stream().filter(p -> p.charset() != null).collect(Collectors.toList());
         this.fallbackCharset = fallbackCharset;
-        this.maxDetectionBytes = maxDetectionBytes;
     }
 
     public static CharsetEstimator of() {
-        return null;
+        return new CharsetEstimator(CharsetProbe.defaultProbes(), StandardCharsets.UTF_8);
     }
 
     public boolean feed(long word, long offset, long totalSize) {
-        return true;
+        for (CharsetProbe candidate : candidates) {
+            boolean viable = candidate.feed(word, offset, totalSize);
+            if (!viable) temp.add(candidate);
+        }
+        candidates.removeAll(temp);
+        temp.clear();
+        return candidates.size() <= 1;
     }
+
     public Charset charset() {
-        return null;
+        return candidates.stream().sorted(
+            Comparator.comparing(CharsetProbe::confidence, Comparator.reverseOrder())
+                      .thenComparing(p -> p.missOffsets().size()))
+            .map(CharsetProbe::charset).findFirst().orElse(fallbackCharset);
     }
 
 }

@@ -1,5 +1,7 @@
 package com.mammb.code.piecetree.cs;
 
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -109,6 +111,11 @@ public final class Utf8Probe implements CharsetProbe {
     @Override
     public List<Long> missOffsets() {
         return misses == null ? List.of() : List.copyOf(misses);
+    }
+
+    @Override
+    public Charset charset() {
+        return StandardCharsets.UTF_8;
     }
 
     private boolean miss(long offset) {

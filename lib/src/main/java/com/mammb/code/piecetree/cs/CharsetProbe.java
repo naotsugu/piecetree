@@ -1,5 +1,6 @@
 package com.mammb.code.piecetree.cs;
 
+import java.nio.charset.Charset;
 import java.util.List;
 
 public interface CharsetProbe {
@@ -35,6 +36,8 @@ public interface CharsetProbe {
     default List<Long> missOffsets() {
         return List.of();
     }
+
+    Charset charset();
 
     static List<CharsetProbe> defaultProbes() {
         return List.of(new Utf8Probe(), new Utf16Probe(true), new Utf16Probe(false), new Win31JProbe());

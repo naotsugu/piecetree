@@ -41,6 +41,8 @@ import java.util.List;
 /// (0xFA40 - 0xFC4B). Both lie beyond level 2 and are treated as rare characters.
 public final class Win31JProbe implements CharsetProbe {
 
+    private static final Charset WIN31J = Charset.isSupported("windows-31j") ? Charset.forName("windows-31j") : null;
+
     // Valid codes, taken from the JDK decoder so that misses match actual decoding.
     // Single bytes use index 0x00..0xFF, double bytes use (lead << 8 | trail).
     private static final BitSet VALID = validCodes();
@@ -173,6 +175,11 @@ public final class Win31JProbe implements CharsetProbe {
     @Override
     public List<Long> missOffsets() {
         return misses == null ? List.of() : List.copyOf(misses);
+    }
+
+    @Override
+    public Charset charset() {
+        return WIN31J;
     }
 
     /// @return {@code false} if the probe should be eliminated
