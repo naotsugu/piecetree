@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
 public class CharsetEstimator {
@@ -23,9 +22,9 @@ public class CharsetEstimator {
         return new CharsetEstimator(CharsetProbe.defaultProbes(), StandardCharsets.UTF_8);
     }
 
-    public boolean feed(long word, long offset, long totalSize) {
+    public boolean feed(long word, int length, long offset, long totalSize) {
         for (CharsetProbe candidate : candidates) {
-            boolean viable = candidate.feed(word, offset, totalSize);
+            boolean viable = candidate.feed(word, length, offset, totalSize);
             if (!viable) temp.add(candidate);
         }
         candidates.removeAll(temp);
