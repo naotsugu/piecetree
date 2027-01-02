@@ -1,4 +1,4 @@
-package com.mammb.code.piecetree.core;
+package com.mammb.code.piecetree.doc;
 
 import com.mammb.code.piecetree.cs.CharsetEstimator;
 import java.nio.charset.Charset;

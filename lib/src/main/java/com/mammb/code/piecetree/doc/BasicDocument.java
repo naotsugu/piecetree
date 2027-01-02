@@ -1,4 +1,4 @@
-package com.mammb.code.piecetree.core;
+package com.mammb.code.piecetree.doc;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;

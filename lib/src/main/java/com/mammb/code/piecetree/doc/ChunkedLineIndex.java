@@ -1,4 +1,4 @@
-package com.mammb.code.piecetree.core;
+package com.mammb.code.piecetree.doc;
 
 /**
  * Sparse line index over the immutable original file.

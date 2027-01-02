@@ -1,8 +1,8 @@
-package com.mammb.code.piecetree.core;
+package com.mammb.code.piecetree.doc;
 
 import com.mammb.code.piecetree.cs.TextFormat;
 import com.mammb.code.piecetree.cs.TextSniffer;
-import com.mammb.code.piecetree.core.ChunkedLineIndex.ChunkIndex;
+import com.mammb.code.piecetree.doc.ChunkedLineIndex.ChunkIndex;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -46,7 +46,6 @@ public class DocumentReader {
                 est = CharsetEstimateFeeder.of(est.charset());
                 index = buildChunkIndex(scan, 0, chunkTo(scan, 0, chunkSize), est);
             }
-
 
             if (index.end() == seg.byteSize()) {
                 var lineIndex = new ChunkedLineIndex(index.end(), new ChunkIndex[] { index },

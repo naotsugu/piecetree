@@ -1,4 +1,4 @@
-package com.mammb.code.piecetree.core;
+package com.mammb.code.piecetree.doc;
 
 public interface Document extends AutoCloseable {
 
