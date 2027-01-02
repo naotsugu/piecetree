@@ -27,7 +27,7 @@ public interface SegmentScan {
 
     long segmentSize();
 
-    long unit();
+    int unit();
 
     static SegmentScan of(MemorySegment seg, Charset cs) {
         String name = (cs == null) ? "" : cs.name().toUpperCase(Locale.ROOT);
@@ -81,7 +81,7 @@ public interface SegmentScan {
         }
 
         @Override
-        public long unit() {
+        public int unit() {
             return unit;
         }
 

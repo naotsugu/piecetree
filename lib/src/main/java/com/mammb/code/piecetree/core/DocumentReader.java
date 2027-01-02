@@ -47,17 +47,16 @@ public class DocumentReader {
                 index = buildChunkIndex(scan, 0, chunkTo(scan, 0, chunkSize), est);
             }
 
-            var lineIndex = new ChunkedLineIndex(
-                index.end(),
-                new ChunkIndex[] { index },
-                true,
-                scan.hasTrailingEmpty(),
-                scan::nextEol
-            );
 
             if (index.end() == seg.byteSize()) {
-                return new BasicDocument(arena, seg, lineIndex, est.charset(), fmt.hasBom());
+                var lineIndex = new ChunkedLineIndex(index.end(), new ChunkIndex[] { index },
+                    true, scan.hasTrailingEmpty(), scan::nextEol);
+                return new BasicDocument(arena, seg, lineIndex, est.charset(), fmt.bom());
+
             } else {
+                var lineIndex = new ChunkedLineIndex(index.end(), new ChunkIndex[] { index },
+                    false, false, scan::nextEol
+                );
                 var doc = new LoadingDocument(arena, seg, lineIndex, est.charset(), fmt.hasBom());
                 long[] bounds = bounds(scan, index.end(), chunkSize);
                 ChunkIndex[] chunks = new ChunkIndex[bounds.length];
@@ -76,7 +75,7 @@ public class DocumentReader {
                             segScan.hasTrailingEmpty(),
                             segScan::nextEol
                         );
-                        doc.notifyLoaded(fullIndex);
+                        doc.loaded(fullIndex);
 
                     } catch (Throwable t) {
                         // TODO notify failure (or nothing if cancelled by close())
